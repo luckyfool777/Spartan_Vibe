@@ -1,0 +1,6 @@
+{
+  "name": "Spartan Vibe",
+  "description": "A Reddit-like community forum with posts, threaded comments, voting, and battle polls built with a Spartan warrior spirit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

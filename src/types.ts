@@ -1,0 +1,101 @@
+export type PostType = 'text' | 'poll' | 'image' | 'link';
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: number;
+}
+
+export interface Poll {
+  id: string;
+  question: string;
+  options: PollOption[];
+  totalVotes: number;
+  userVotedOptionId?: string;
+  expiresAt: string; // ISO date string or formatted
+  isClosed?: boolean;
+}
+
+export interface SpartanAward {
+  id: 'shield' | 'laurel' | 'spear';
+  name: string;
+  icon: string;
+  count: number;
+  description: string;
+}
+
+export interface Comment {
+  id: string;
+  postId: string;
+  parentId?: string | null;
+  author: {
+    username: string;
+    avatar: string;
+    rank: string;
+    flair?: string;
+  };
+  content: string;
+  createdAt: string;
+  upvotes: number;
+  downvotes: number;
+  userVote: 1 | -1 | 0;
+  replies?: Comment[];
+}
+
+export interface Post {
+  id: string;
+  phalanxId: string;
+  phalanxName: string;
+  author: {
+    username: string;
+    avatar: string;
+    rank: string;
+    flair?: string;
+  };
+  title: string;
+  content: string;
+  type: PostType;
+  mediaUrl?: string;
+  linkUrl?: string;
+  poll?: Poll;
+  upvotes: number;
+  downvotes: number;
+  userVote: 1 | -1 | 0;
+  commentCount: number;
+  comments?: Comment[];
+  createdAt: string;
+  pinned?: boolean;
+  tags?: string[];
+  awards: {
+    shield: number;
+    laurel: number;
+    spear: number;
+  };
+  userSaved?: boolean;
+}
+
+export interface Phalanx {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  icon: string;
+  bannerGradient: string;
+  memberCount: number;
+  activeNow: number;
+  isJoined?: boolean;
+  rules: string[];
+}
+
+export interface UserProfile {
+  username: string;
+  displayName: string;
+  avatar: string;
+  rank: string;
+  rankLevel: number;
+  gloryKarma: number;
+  shieldCount: number;
+  joinedPhalanxes: string[];
+  savedPostIds: string[];
+}
