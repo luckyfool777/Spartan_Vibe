@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ArrowRight } from 'lucide-react';
 
@@ -8,6 +8,7 @@ interface CommunitiesTabProps {
 
 export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunity }) => {
   const { phalanxes, user, toggleJoinPhalanx } = useApp();
+  const [pendingId, setPendingId] = useState<string | null>(null);
 
   return (
     <div className="space-y-3 pb-24">
@@ -16,7 +17,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
           SJSU Sub-Vibes
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Join campus communities to customize your feed in Blue & Gold.
+          Choose the campus categories you are interested in. Recommendations will use only the interests you select.
         </p>
       </div>
 
@@ -41,7 +42,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
                     {ph.tagline}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5">
-                    {(ph.memberCount / 1000).toFixed(0)}k Spartans
+                    {ph.memberCount.toLocaleString()} interested Spartans
                   </div>
                 </div>
               </div>
@@ -49,17 +50,21 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={(e) => {
+                  disabled={pendingId !== null}
+                  onClick={async (e) => {
                     e.stopPropagation();
-                    toggleJoinPhalanx(ph.id);
+                    if (pendingId) return;
+                    setPendingId(ph.id);
+                    try { await toggleJoinPhalanx(ph.id); }
+                    finally { setPendingId(null); }
                   }}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                  className={`px-3 py-2 rounded-full text-xs font-bold transition-all disabled:opacity-50 ${
                     isJoined
                       ? 'bg-[#e5a823]/20 text-[#996500] border border-[#e5a823]/40'
                       : 'bg-[#0055a2] hover:bg-[#004585] text-white shadow-xs'
                   }`}
                 >
-                  {isJoined ? 'Joined' : 'Join'}
+                  {pendingId === ph.id ? 'Saving…' : isJoined ? 'Following' : 'Follow'}
                 </button>
                 <ArrowRight className="w-4 h-4 text-slate-300" />
               </div>

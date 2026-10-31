@@ -1,0 +1,73 @@
+# Spartan Vibe：当前架构与数据说明
+
+## 为什么沿用 UI、补本地 API
+
+现有 React + Vite + Tailwind 页面和组件可复用。原型的主要障碍是所有账号共用浏览器数据。现在把共享数据放进本地 Node API 和 SQLite；页面只通过 `src/api.ts` 请求数据。这样无需云账号即可验证两个独立账号的完整流程，也能逐层解释代码。
+
+```text
+React UI → AppContext → api.ts → /api/* → Node HTTP → SQLite
+                 ↑                         ↓
+           loading / error            validation / permissions
+```
+
+Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此选择适用于本地单进程开发，版本要求固定在 README；后续如迁移托管数据库，优先替换后端存储实现，保留 UI/API 边界。参考 [Node SQLite 文档](https://nodejs.org/api/sqlite.html) 和 [Node Crypto 文档](https://nodejs.org/api/crypto.html)。
+
+## 表及关联
+
+| 数据 | 表 | 关键约束 |
+| --- | --- | --- |
+| 应用账号 | `users` | 用户名、邮箱唯一；密码只保存 scrypt hash；邮箱默认未验证 |
+| 登录会话 | `sessions` | 数据库存 token hash；浏览器使用 HttpOnly / SameSite cookie |
+| 分区与主动兴趣 | `categories`、`interests` | 每个账号对每个分区一条兴趣记录 |
+| 帖子 | `posts` | 服务端从会话决定作者；Category 与 Type 独立；UTC 时间 |
+| Poll 选项 | `poll_options` | 选项绑定帖子、固定显示顺序 |
+| Poll 票 | `poll_votes` | `(post_id,user_id)` 唯一；复合外键限制选项属于该投票 |
+| 帖赞 | `post_votes` | 与 Poll 票分离；每账号每帖一条方向记录 |
+| 评论及回复 | `comments`、`comment_votes` | 评论归属帖子；回复须属于同一帖子，嵌套有限 |
+| 收藏 | `saved_posts` | 每账号每帖唯一 |
+| 参与基础数据 | `participation` | 每账号、帖子、参与类型记录最近有效参与时间 |
+| 举报 | `reports` | 每账号每帖一条；保存原因、说明、pending 状态；管理后续 |
+
+当前数据库没有 Rating 对象/评分表，也不把 Poll 票当评分。固定对象目录、评分量表、对象新增权限须在后续工作包落实。
+
+## 核心流程
+
+1. 账号 A 通过注册或密码登录获得服务器会话。
+2. UI 提交标题、分区、正文和选项。服务端检查后，以事务写入帖子和选项。
+3. 账号 B 的独立会话读取同一数据库，从 API 得到自己的 `userVotedOptionId`。
+4. B 提交选项。服务端检查登录、截止时间与选项归属，以唯一键新增或替换一票。
+5. 重复提交同一选项不新增票，也不制造新的参与时间。改票更新原记录，总票数不增加。
+6. 写接口返回已保存的帖子/资料，UI 立即合并；再刷新全站快照。后台每十秒及窗口重新获得焦点时读取更新。后续可按需要替换实时机制。
+
+客户端只能提供操作输入，不能决定 author、votes、userId、管理员身份或总数。删除在 API 检查作者，不能只依赖前端按钮隐藏。SQL 数据参数化；请求大小受限，写操作检查 Origin，登录有基本尝试节流。
+
+## API 表
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/health` | API 健康状态 |
+| GET | `/api/session` | 当前会话，无会话时 user 为 null |
+| POST | `/api/auth/register`、`/api/auth/login`、`/api/auth/logout` | 应用账号和会话 |
+| GET | `/api/state` | 当前账号看到的共享帖子、分区、个人状态 |
+| GET / POST / DELETE | `/api/posts/:id` / `/api/posts` / `/api/posts/:id` | 读取、创建、作者删除 |
+| PUT | `/api/posts/:id/poll-vote` | 幂等地设置当前选项 |
+| PUT | `/api/posts/:id/vote` | 设置帖赞方向：-1/0/1 |
+| POST | `/api/posts/:id/comments` | 评论或回复 |
+| PUT | `/api/posts/:id/comments/:cid/vote` | 评论赞 |
+| PUT | `/api/posts/:id/saved` | 幂等设置收藏布尔值 |
+| PUT | `/api/interests` | 设置当前账号主动兴趣分区列表 |
+| PATCH | `/api/profile` | 更新当前账号显示名称、简介和头像字符 |
+| POST | `/api/posts/:id/reports` | 保存举报 |
+
+成功返回结构化 JSON；失败返回 `{ error, code? }` 并使用对应 HTTP 状态。未登录 401、越权 403、不存在 404、关闭投票/冲突 409。邮箱相关接口目前返回 503，等待邮件适配器，不假装发送成功。
+
+## 当前规则边界
+
+- 新帖默认三天截止，可选一、三、七天，是本批可运行的暂定范围；不冒充最终 FR。
+- `participantCount` / `weeklyParticipantCount` 是供后续排名使用的基础值。按 Poll / Comment 参与账号去重，改票视为有效新参与、相同选项重发不视为新参与；尚无 Rating 参与。
+- 周计数依据滚动七天的最近参与时间，不过滤帖子创建时间。最终平分、删除后统计和推荐混排仍待核对。
+- UI 当前仅提供 Newest / Most upvoted；不将它们标成已经完成的最终热度榜。
+- 图片目前仍为用户提供的 http(s) URL；上传和头像文件存储后续实现。
+- 当前全量读取适合小型课程项目数据，规模扩大后再分页和减少聚合查询。
+- 账号未接 SMTP、学校官方 API 或学籍验证。注册邮箱目前不强制学校域名，保留规则待核对。
+- Cookie 当前用于本地 HTTP；上线前须结合正式域名、HTTPS、Secure cookie、邮件、样例账号禁用及运维配置处理。本批没有部署。

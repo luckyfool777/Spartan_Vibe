@@ -1,16 +1,15 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Post, Phalanx, UserProfile, Comment, PostType } from '../types';
-import { INITIAL_POSTS, INITIAL_PHALANXES, INITIAL_USER, SJSU_USERS, SPARTAN_AWARDS_CATALOG } from '../data/initialData';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { Post, Phalanx, UserProfile, CreatePostInput, PostType, RegisterInput } from '../types';
+import { api, ApiError, AppState } from '../api';
+import { navigate, NAVIGATION_EVENT, params } from '../lib/navigation';
 
 export type FeedSort = 'hot' | 'new' | 'top' | 'polls';
-
 interface ToastMessage {
   id: string;
   title: string;
   message?: string;
   type?: 'success' | 'info' | 'war';
 }
-
 interface AppContextType {
   posts: Post[];
   phalanxes: Phalanx[];
@@ -25,10 +24,13 @@ interface AppContextType {
   awardModalPostId: string | null;
   toasts: ToastMessage[];
   isAuthenticated: boolean;
-
-  // Actions
-  login: (username: string) => void;
-  logout: () => void;
+  isLoading: boolean;
+  loadError: string | null;
+  login: (username: string, password: string) => Promise<void>;
+  register: (input: RegisterInput) => Promise<void>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+  updateProfile: (input: { displayName: string; bio?: string; avatar?: string }) => Promise<boolean>;
   setActivePhalanxId: (id: string | null) => void;
   setFeedSort: (sort: FeedSort) => void;
   setSearchQuery: (query: string) => void;
@@ -39,654 +41,191 @@ interface AppContextType {
   closeRankGuide: () => void;
   openAwardModal: (postId: string) => void;
   closeAwardModal: () => void;
-  showToast: (title: string, message?: string, type?: 'success' | 'info' | 'war') => void;
-  switchUser: (username: string) => void;
-
-  votePost: (postId: string, direction: 1 | -1) => void;
-  votePoll: (postId: string, optionId: string) => void;
-  voteComment: (postId: string, commentId: string, direction: 1 | -1) => void;
-  createPost: (newPostData: {
-    title: string;
-    content: string;
-    type: PostType;
-    phalanxId: string;
-    mediaUrl?: string;
-    linkUrl?: string;
-    pollOptions?: string[];
-    pollDurationDays?: number;
-    tags?: string[];
-  }) => void;
-  addComment: (postId: string, parentCommentId: string | null, content: string) => void;
-  toggleSavePost: (postId: string) => void;
-  toggleJoinPhalanx: (phalanxId: string) => void;
-  giveAward: (postId: string, awardType: 'shield' | 'laurel' | 'spear') => void;
-  deletePost: (postId: string) => void;
-  resetDemoData: () => void;
+  showToast: (title: string, message?: string, type?: ToastMessage['type']) => void;
+  votePost: (postId: string, direction: 1 | -1) => Promise<boolean>;
+  votePoll: (postId: string, optionId: string) => Promise<boolean>;
+  voteComment: (postId: string, commentId: string, direction: 1 | -1) => Promise<boolean>;
+  createPost: (input: CreatePostInput) => Promise<boolean>;
+  addComment: (postId: string, parentId: string | null, content: string) => Promise<boolean>;
+  toggleSavePost: (postId: string) => Promise<boolean>;
+  toggleJoinPhalanx: (phalanxId: string) => Promise<boolean>;
+  giveAward: (postId: string, type: 'shield' | 'laurel' | 'spear') => void;
+  deletePost: (postId: string) => Promise<boolean>;
+  reportPost: (postId: string, reason: string, details?: string) => Promise<boolean>;
 }
 
+const EMPTY_USER: UserProfile = {
+  username: '', displayName: '', avatar: 'S', rank: 'Spartan', rankLevel: 1,
+  gloryKarma: 0, shieldCount: 0, joinedPhalanxes: [], savedPostIds: [],
+};
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const STORAGE_KEYS = {
-  POSTS: 'spartan_vibe_posts_v5',
-  USER: 'spartan_vibe_user_v5',
-  PHALANXES: 'spartan_vibe_phalanxes_v5',
-  AUTH: 'spartan_vibe_auth_v5',
-};
-
-// Safe normalizer for posts loaded from storage
-const sanitizePosts = (rawList: unknown): Post[] => {
-  if (!Array.isArray(rawList)) return INITIAL_POSTS;
-  return rawList
-    .filter((p): p is Post => Boolean(p && typeof p === 'object' && 'id' in p && 'title' in p))
-    .map(p => ({
-      ...p,
-      author: {
-        username: p.author?.username || 'Spartan',
-        avatar: p.author?.avatar || 'S',
-        rank: p.author?.rank || 'Spartan Citizen',
-      },
-      upvotes: typeof p.upvotes === 'number' ? p.upvotes : 1,
-      downvotes: typeof p.downvotes === 'number' ? p.downvotes : 0,
-      userVote: p.userVote ?? 0,
-      commentCount: typeof p.commentCount === 'number' ? p.commentCount : (p.comments?.length || 0),
-      comments: Array.isArray(p.comments) ? p.comments : [],
-      awards: {
-        shield: p.awards?.shield ?? 0,
-        laurel: p.awards?.laurel ?? 0,
-        spear: p.awards?.spear ?? 0,
-      },
-      tags: Array.isArray(p.tags) ? p.tags : [],
-    }));
-};
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [posts, setPosts] = useState<Post[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.POSTS);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        const cleaned = sanitizePosts(parsed);
-        if (cleaned.length > 0) return cleaned;
-      }
-    } catch {
-      // fallback
-    }
-    return INITIAL_POSTS;
-  });
-
-  const [phalanxes, setPhalanxes] = useState<Phalanx[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.PHALANXES);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.tagline) {
-          return parsed;
-        }
-      }
-    } catch {
-      // fallback
-    }
-    return INITIAL_PHALANXES;
-  });
-
-  const [user, setUser] = useState<UserProfile>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.USER);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.username) {
-          return {
-            ...INITIAL_USER,
-            ...parsed,
-            gloryKarma: typeof parsed.gloryKarma === 'number' ? parsed.gloryKarma : INITIAL_USER.gloryKarma,
-            displayName: parsed.displayName || INITIAL_USER.displayName,
-            username: parsed.username || INITIAL_USER.username,
-            avatar: parsed.avatar || INITIAL_USER.avatar,
-            rank: parsed.rank || INITIAL_USER.rank,
-            savedPostIds: Array.isArray(parsed.savedPostIds) ? parsed.savedPostIds : INITIAL_USER.savedPostIds,
-            joinedPhalanxes: Array.isArray(parsed.joinedPhalanxes) ? parsed.joinedPhalanxes : INITIAL_USER.joinedPhalanxes,
-          };
-        }
-      }
-    } catch {
-      // fallback
-    }
-    return INITIAL_USER;
-  });
-
-  const [activePhalanxId, setActivePhalanxId] = useState<string | null>(null);
-  const [feedSort, setFeedSort] = useState<FeedSort>('hot');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+  const [data, setData] = useState<AppState>({ posts: [], phalanxes: [], user: EMPTY_USER });
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [url, setUrl] = useState(() => params());
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
   const [initialCreateType, setInitialCreateType] = useState<PostType>('text');
   const [isRankGuideOpen, setIsRankGuideOpen] = useState(false);
-  const [awardModalPostId, setAwardModalPostId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      const savedAuth = localStorage.getItem(STORAGE_KEYS.AUTH);
-      return savedAuth === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const requestVersion = useRef(0);
+  const pending = useRef(new Set<string>());
 
-  // Sync to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(posts));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [posts]);
+  const showToast = useCallback((title: string, message?: string, type: ToastMessage['type'] = 'info') => {
+    const id = crypto.randomUUID();
+    setToasts(previous => [...previous, { id, title, message, type }]);
+    window.setTimeout(() => setToasts(previous => previous.filter(toast => toast.id !== id)), 4500);
+  }, []);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PHALANXES, JSON.stringify(phalanxes));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [phalanxes]);
-
-  // Keep selectedPost in sync with posts array
-  useEffect(() => {
-    if (selectedPost) {
-      const fresh = posts.find(p => p.id === selectedPost.id);
-      if (fresh) {
-        setSelectedPost(fresh);
-      }
-    }
-  }, [posts]);
-
-  const showToast = (title: string, message?: string, type: 'success' | 'info' | 'war' = 'info') => {
-    const id = Date.now().toString() + Math.random().toString();
-    setToasts(prev => [...prev, { id, title, message, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 3800);
-  };
-
-  // Upvote or Downvote a Post (Spear up / Shield down)
-  const votePost = (postId: string, direction: 1 | -1) => {
-    setPosts(prev =>
-      prev.map(p => {
-        if (p.id !== postId) return p;
-
-        let newVote: 1 | -1 | 0 = direction;
-        let upChange = 0;
-        let downChange = 0;
-
-        if (p.userVote === direction) {
-          // undo vote
-          newVote = 0;
-          if (direction === 1) upChange = -1;
-          else downChange = -1;
-        } else if (p.userVote === 0) {
-          // fresh vote
-          if (direction === 1) upChange = 1;
-          else downChange = 1;
-        } else {
-          // switched vote
-          if (direction === 1) {
-            upChange = 1;
-            downChange = -1;
-          } else {
-            upChange = -1;
-            downChange = 1;
-          }
-        }
-
-        return {
-          ...p,
-          userVote: newVote,
-          upvotes: Math.max(0, p.upvotes + upChange),
-          downvotes: Math.max(0, p.downvotes + downChange),
-        };
-      })
-    );
-
-    // Update user glory
-    setUser(u => ({
-      ...u,
-      gloryKarma: u.gloryKarma + (direction === 1 ? 5 : -1),
-    }));
-  };
-
-  // Vote on a Poll
-  const votePoll = (postId: string, optionId: string) => {
-    setPosts(prev =>
-      prev.map(post => {
-        if (post.id !== postId || !post.poll) return post;
-
-        const poll = post.poll;
-        const prevOptionId = poll.userVotedOptionId;
-
-        // If clicking same option, do nothing or show toast
-        if (prevOptionId === optionId) {
-          showToast('Vote Registered', 'You have already placed your spear on this option.', 'info');
-          return post;
-        }
-
-        const updatedOptions = poll.options.map(opt => {
-          if (opt.id === optionId) {
-            return { ...opt, votes: opt.votes + 1 };
-          }
-          if (prevOptionId && opt.id === prevOptionId) {
-            return { ...opt, votes: Math.max(0, opt.votes - 1) };
-          }
-          return opt;
-        });
-
-        const totalVotes = prevOptionId ? poll.totalVotes : poll.totalVotes + 1;
-
-        showToast('Spartan Vote Cast! 🌸', `Your voice counts at SJSU.`, 'war');
-
-        return {
-          ...post,
-          poll: {
-            ...poll,
-            options: updatedOptions,
-            totalVotes,
-            userVotedOptionId: optionId,
-          },
-        };
-      })
-    );
-
-    setUser(u => ({ ...u, gloryKarma: u.gloryKarma + 10 }));
-  };
-
-  // Vote on Comment
-  const voteComment = (postId: string, commentId: string, direction: 1 | -1) => {
-    const updateCommentTree = (comments: Comment[]): Comment[] => {
-      return comments.map(c => {
-        if (c.id === commentId) {
-          let newVote: 1 | -1 | 0 = direction;
-          let upChange = 0;
-          let downChange = 0;
-
-          if (c.userVote === direction) {
-            newVote = 0;
-            if (direction === 1) upChange = -1;
-            else downChange = -1;
-          } else if (c.userVote === 0) {
-            if (direction === 1) upChange = 1;
-            else downChange = 1;
-          } else {
-            if (direction === 1) {
-              upChange = 1;
-              downChange = -1;
-            } else {
-              upChange = -1;
-              downChange = 1;
-            }
-          }
-
-          return {
-            ...c,
-            userVote: newVote,
-            upvotes: Math.max(0, c.upvotes + upChange),
-            downvotes: Math.max(0, c.downvotes + downChange),
-          };
-        }
-
-        if (c.replies && c.replies.length > 0) {
-          return {
-            ...c,
-            replies: updateCommentTree(c.replies),
-          };
-        }
-
-        return c;
-      });
-    };
-
-    setPosts(prev =>
-      prev.map(p => {
-        if (p.id !== postId || !p.comments) return p;
-        return {
-          ...p,
-          comments: updateCommentTree(p.comments),
-        };
-      })
-    );
-  };
-
-  // Add Comment (top-level or nested)
-  const addComment = (postId: string, parentCommentId: string | null, content: string) => {
-    if (!content.trim()) return;
-
-    const newComment: Comment = {
-      id: 'c-' + Date.now(),
-      postId,
-      parentId: parentCommentId,
-      author: {
-        username: user.username,
-        avatar: user.avatar,
-        rank: user.rank,
-      },
-      content: content.trim(),
-      createdAt: 'Just now',
-      upvotes: 1,
-      downvotes: 0,
-      userVote: 1,
-      replies: [],
-    };
-
-    const attachComment = (list: Comment[]): Comment[] => {
-      if (!parentCommentId) {
-        return [newComment, ...list];
-      }
-
-      return list.map(c => {
-        if (c.id === parentCommentId) {
-          return {
-            ...c,
-            replies: [...(c.replies || []), newComment],
-          };
-        }
-        if (c.replies && c.replies.length > 0) {
-          return {
-            ...c,
-            replies: attachComment(c.replies),
-          };
-        }
-        return c;
-      });
-    };
-
-    setPosts(prev =>
-      prev.map(p => {
-        if (p.id !== postId) return p;
-        const currentComments = p.comments || [];
-        const updated = attachComment(currentComments);
-        return {
-          ...p,
-          comments: updated,
-          commentCount: p.commentCount + 1,
-        };
-      })
-    );
-
-    setUser(u => ({ ...u, gloryKarma: u.gloryKarma + 15 }));
-    showToast('Scroll Updated', 'Your laconic statement has been inscribed.', 'success');
-  };
-
-  // Create Post (Text, Media, Link, or Poll)
-  const createPost = (newPostData: {
-    title: string;
-    content: string;
-    type: PostType;
-    phalanxId: string;
-    mediaUrl?: string;
-    linkUrl?: string;
-    pollOptions?: string[];
-    pollDurationDays?: number;
-    tags?: string[];
-  }) => {
-    const phalanx = phalanxes.find(ph => ph.id === newPostData.phalanxId) || phalanxes[0];
-
-    let pollObj = undefined;
-    if (newPostData.type === 'poll' && newPostData.pollOptions && newPostData.pollOptions.length >= 2) {
-      pollObj = {
-        id: 'poll-' + Date.now(),
-        question: newPostData.title,
-        options: newPostData.pollOptions.map((optText, idx) => ({
-          id: `opt-${Date.now()}-${idx}`,
-          text: optText.trim(),
-          votes: 0,
-        })),
-        totalVotes: 0,
-        expiresAt: `In ${newPostData.pollDurationDays || 3} days`,
-        isClosed: false,
-      };
-    }
-
-    const newPost: Post = {
-      id: 'post-' + Date.now(),
-      phalanxId: phalanx.id,
-      phalanxName: phalanx.name,
-      author: {
-        username: user.username,
-        avatar: user.avatar,
-        rank: user.rank,
-      },
-      title: newPostData.title,
-      content: newPostData.content,
-      type: newPostData.type,
-      mediaUrl: newPostData.mediaUrl,
-      linkUrl: newPostData.linkUrl,
-      poll: pollObj,
-      upvotes: 1,
-      downvotes: 0,
-      userVote: 1,
-      commentCount: 0,
-      comments: [],
-      createdAt: 'Just now',
-      tags: newPostData.tags && newPostData.tags.length > 0 ? newPostData.tags : [phalanx.tagline],
-      awards: {
-        shield: 0,
-        laurel: 0,
-        spear: 0,
-      },
-    };
-
-    setPosts(prev => [newPost, ...prev]);
-    setIsCreatePostOpen(false);
-    setUser(u => ({ ...u, gloryKarma: u.gloryKarma + 50 }));
-    showToast('Decree Proclaimed!', `Post published to ${phalanx.name}`, 'war');
-  };
-
-  // Toggle bookmark / save post
-  const toggleSavePost = (postId: string) => {
-    const isSaved = user.savedPostIds.includes(postId);
-    const updatedSaved = isSaved
-      ? user.savedPostIds.filter(id => id !== postId)
-      : [...user.savedPostIds, postId];
-
-    setUser(u => ({
-      ...u,
-      savedPostIds: updatedSaved,
-    }));
-
-    setPosts(prev =>
-      prev.map(p => (p.id === postId ? { ...p, userSaved: !isSaved } : p))
-    );
-
-    showToast(
-      isSaved ? 'Shield Lowered' : 'Shield Preserved',
-      isSaved ? 'Removed from your war vault.' : 'Saved to your war vault.',
-      'info'
-    );
-  };
-
-  // Join or Leave Phalanx
-  const toggleJoinPhalanx = (phalanxId: string) => {
-    const isJoined = user.joinedPhalanxes.includes(phalanxId);
-    const updatedJoined = isJoined
-      ? user.joinedPhalanxes.filter(id => id !== phalanxId)
-      : [...user.joinedPhalanxes, phalanxId];
-
-    setUser(u => ({ ...u, joinedPhalanxes: updatedJoined }));
-
-    setPhalanxes(prev =>
-      prev.map(ph => {
-        if (ph.id !== phalanxId) return ph;
-        return {
-          ...ph,
-          memberCount: isJoined ? ph.memberCount - 1 : ph.memberCount + 1,
-          isJoined: !isJoined,
-        };
-      })
-    );
-
-    showToast(
-      isJoined ? 'Discharged from Phalanx' : 'Enlisted in Phalanx!',
-      isJoined ? 'You have stood down from ranks.' : 'Your shield locks with the brotherhood.',
-      isJoined ? 'info' : 'war'
-    );
-  };
-
-  // Give Spartan Award
-  const giveAward = (postId: string, awardType: 'shield' | 'laurel' | 'spear') => {
-    const awardConfig = SPARTAN_AWARDS_CATALOG.find(a => a.id === awardType);
-    if (!awardConfig) return;
-
-    setPosts(prev =>
-      prev.map(p => {
-        if (p.id !== postId) return p;
-        return {
-          ...p,
-          awards: {
-            ...p.awards,
-            [awardType]: (p.awards[awardType] || 0) + 1,
-          },
-        };
-      })
-    );
-
-    setUser(u => ({ ...u, gloryKarma: u.gloryKarma + 25 }));
-    setAwardModalPostId(null);
-    showToast(
-      `${awardConfig.icon} Award Bestowed!`,
-      `You honored this warrior with the ${awardConfig.name}.`,
-      'war'
-    );
-  };
-
-  // Delete Post
-  const deletePost = (postId: string) => {
-    setPosts(prev => prev.filter(p => p.id !== postId));
-    if (selectedPost?.id === postId) {
-      setSelectedPost(null);
-    }
-    showToast('Post Dissolved', 'The scroll was consigned to the flames.', 'info');
-  };
-
-  const resetDemoData = () => {
-    setPosts(INITIAL_POSTS);
-    setPhalanxes(INITIAL_PHALANXES);
-    setUser(INITIAL_USER);
-    localStorage.removeItem(STORAGE_KEYS.POSTS);
-    localStorage.removeItem(STORAGE_KEYS.PHALANXES);
-    localStorage.removeItem(STORAGE_KEYS.USER);
-    showToast('Assembly Restored', 'Spartan Vibe test scrolls re-initialized.', 'info');
-  };
-
-  const login = (username: string) => {
-    const target = SJSU_USERS.find(u => u.username.toLowerCase() === username.toLowerCase()) || SJSU_USERS[0];
-    setUser(prev => ({
-      ...INITIAL_USER,
-      ...prev,
-      username: target.username,
-      displayName: target.displayName,
-      avatar: target.initial,
-      rank: target.rank,
-      gloryKarma: target.gloryKarma ?? prev?.gloryKarma ?? 1000,
-    }));
-    setIsAuthenticated(true);
-    try {
-      localStorage.setItem(STORAGE_KEYS.AUTH, 'true');
-    } catch (e) {
-      console.error(e);
-    }
-    showToast(`Welcome, Spartan ${target.displayName}! 🏛️`, 'Signed in to Spartan Vibe.', 'success');
-  };
-
-  const logout = () => {
+  const clearSession = useCallback(() => {
+    requestVersion.current++;
+    setData({ posts: [], phalanxes: [], user: EMPTY_USER });
     setIsAuthenticated(false);
+    setIsLoading(false);
+    setLoadError(null);
+    setIsCreatePostOpen(false);
+    setIsRankGuideOpen(false);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
-      localStorage.setItem(STORAGE_KEYS.AUTH, 'false');
-    } catch (e) {
-      console.error(e);
+      const snapshot = await api.state();
+      if (version !== requestVersion.current) return;
+      setData(snapshot);
+      setIsAuthenticated(true);
+      setLoadError(null);
+    } catch (error) {
+      if (version !== requestVersion.current) return;
+      if (error instanceof ApiError && error.status === 401) clearSession();
+      else setLoadError(error instanceof Error ? error.message : 'Could not load your campus feed.');
+    } finally {
+      if (version === requestVersion.current) setIsLoading(false);
     }
-    showToast('Logged Out', 'Signed out from Spartan Vibe.', 'info');
-  };
+  }, [clearSession]);
 
-  const switchUser = (username: string) => {
-    const target = SJSU_USERS.find(u => u.username.toLowerCase() === username.toLowerCase());
-    if (target) {
-      setUser(prev => ({
-        ...prev,
-        username: target.username,
-        displayName: target.displayName,
-        avatar: target.initial,
-        rank: target.rank,
-        gloryKarma: target.gloryKarma ?? prev?.gloryKarma ?? 1000,
+  useEffect(() => {
+    let disposed = false;
+    void api.session().then(async session => {
+      if (disposed) return;
+      if (session.user) await refresh();
+    }).catch(error => {
+      if (!disposed) setLoadError(error.message);
+    }).finally(() => { if (!disposed) setIsLoading(false); });
+    return () => { disposed = true; };
+  }, [refresh]);
+
+  useEffect(() => {
+    const sync = () => setUrl(params());
+    window.addEventListener('popstate', sync);
+    window.addEventListener(NAVIGATION_EVENT, sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener(NAVIGATION_EVENT, sync);
+    };
+  }, []);
+
+  // Refresh shared results every 10 seconds and when returning to the app.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const sync = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const interval = window.setInterval(sync, 10_000);
+    window.addEventListener('focus', sync);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', sync); };
+  }, [isAuthenticated, refresh]);
+
+  async function authenticate(action: () => Promise<{ user: UserProfile }>) {
+    const result = await action();
+    setData({ posts: [], phalanxes: [], user: result.user });
+    setIsAuthenticated(true);
+    setIsLoading(true);
+    await refresh();
+  }
+
+  // Acknowledge success only after the API accepts the write. Failed drafts stay on screen.
+  async function mutate(key: string, action: () => Promise<unknown>, success?: string) {
+    if (pending.current.has(key)) return false;
+    pending.current.add(key);
+    requestVersion.current++;
+    try {
+      const result = await action() as { post?: Post; user?: UserProfile } | undefined;
+      // The write response is authoritative even if the following refresh fails.
+      requestVersion.current++;
+      if (result?.post || result?.user) setData(previous => ({
+        ...previous,
+        user: result.user || previous.user,
+        posts: result.post ? [result.post, ...previous.posts.filter(post => post.id !== result.post!.id)] : previous.posts,
       }));
-      showToast(`Switched to ${target.displayName}`, `Now acting as ${target.displayName} (${target.initial})`, 'info');
-    }
-  };
+      await refresh();
+      if (success) showToast(success, undefined, 'success');
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) clearSession();
+      showToast('Could not save', error instanceof Error ? error.message : 'Please try again.');
+      return false;
+    } finally { pending.current.delete(key); }
+  }
 
-  const openCreatePost = (type: PostType = 'text') => {
-    setInitialCreateType(type);
-    setIsCreatePostOpen(true);
-  };
+  const selectedPostId = url.get('post') || (window.location.hash.startsWith('#post-') ? window.location.hash.slice(6) : null);
+  const selectedPost = data.posts.find(post => post.id === selectedPostId) || null;
+  const feedSort = (['new', 'top', 'hot', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
-  const closeCreatePost = () => setIsCreatePostOpen(false);
-  const openRankGuide = () => setIsRankGuideOpen(true);
-  const closeRankGuide = () => setIsRankGuideOpen(false);
-  const openAwardModal = (postId: string) => setAwardModalPostId(postId);
-  const closeAwardModal = () => setAwardModalPostId(null);
-
-  return (
-    <AppContext.Provider
-      value={{
-        posts,
-        phalanxes,
-        user,
-        activePhalanxId,
-        feedSort,
-        searchQuery,
-        selectedPost,
-        isCreatePostOpen,
-        initialCreateType,
-        isRankGuideOpen,
-        awardModalPostId,
-        toasts,
-        isAuthenticated,
-        login,
-        logout,
-        setActivePhalanxId,
-        setFeedSort,
-        setSearchQuery,
-        setSelectedPost,
-        openCreatePost,
-        closeCreatePost,
-        openRankGuide,
-        closeRankGuide,
-        openAwardModal,
-        closeAwardModal,
-        showToast,
-        switchUser,
-        votePost,
-        votePoll,
-        voteComment,
-        createPost,
-        addComment,
-        toggleSavePost,
-        toggleJoinPhalanx,
-        giveAward,
-        deletePost,
-        resetDemoData,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  );
+  return <AppContext.Provider value={{
+    ...data, isAuthenticated, isLoading, loadError, toasts,
+    activePhalanxId: url.get('category'), feedSort, searchQuery: url.get('q') || '', selectedPost,
+    isCreatePostOpen, initialCreateType, isRankGuideOpen, awardModalPostId: null,
+    login: (username, password) => authenticate(() => api.login(username, password)),
+    register: input => authenticate(() => api.register(input)),
+    logout: async () => {
+      try { await api.logout(); clearSession(); navigate({ post: null }, true); }
+      catch (error) { showToast('Could not sign out', (error as Error).message); }
+    },
+    refresh, showToast,
+    updateProfile: input => mutate('profile', () => api.profile(input), 'Profile saved'),
+    setActivePhalanxId: id => navigate({ category: id, tab: 'feed', post: null }),
+    setFeedSort: sort => navigate({ sort }),
+    setSearchQuery: q => navigate({ q: q || null, tab: 'feed', post: null }, true),
+    setSelectedPost: post => navigate({ post: post?.id || null }),
+    openCreatePost: (type = 'text') => { setInitialCreateType(type); setIsCreatePostOpen(true); },
+    closeCreatePost: () => setIsCreatePostOpen(false),
+    openRankGuide: () => setIsRankGuideOpen(true), closeRankGuide: () => setIsRankGuideOpen(false),
+    openAwardModal: () => showToast('Awards are not available yet', 'We are prioritizing campus discussions and polls.'),
+    closeAwardModal: () => {}, giveAward: () => {},
+    votePoll: (id, optionId) => mutate(`poll:${id}`, () => api.votePoll(id, optionId), 'Vote saved'),
+    votePost: (id, direction) => mutate(`post-vote:${id}`, () => api.votePost(id, data.posts.find(p => p.id === id)?.userVote === direction ? 0 : direction)),
+    voteComment: (id, commentId, direction) => {
+      const findVote = (comments: Post['comments']): number | undefined => {
+        for (const comment of comments || []) {
+          if (comment.id === commentId) return comment.userVote;
+          const nested = findVote(comment.replies);
+          if (nested !== undefined) return nested;
+        }
+      };
+      return mutate(`comment-vote:${commentId}`, () => api.voteComment(id, commentId, findVote(data.posts.find(p => p.id === id)?.comments) === direction ? 0 : direction));
+    },
+    createPost: input => mutate('create', async () => {
+      const result = await api.createPost(input);
+      setIsCreatePostOpen(false);
+      navigate({ tab: 'feed', category: null, q: null, sort: 'new', type: null, post: result.post.id });
+      return result;
+    }, 'Post published'),
+    addComment: (id, parentId, content) => mutate(`comment:${id}:${parentId || ''}`, () => api.addComment(id, parentId, content), 'Comment added'),
+    toggleSavePost: id => mutate(`save:${id}`, () => api.savePost(id, !data.user.savedPostIds.includes(id))),
+    toggleJoinPhalanx: id => mutate('interests', () => api.interests(data.user.joinedPhalanxes.includes(id)
+      ? data.user.joinedPhalanxes.filter(value => value !== id) : [...data.user.joinedPhalanxes, id])),
+    deletePost: id => mutate(`delete:${id}`, async () => {
+      await api.deletePost(id);
+      setData(previous => ({ ...previous, posts: previous.posts.filter(post => post.id !== id), user: { ...previous.user, savedPostIds: previous.user.savedPostIds.filter(savedId => savedId !== id) } }));
+      if (selectedPostId === id) navigate({ post: null }, true);
+    }, 'Post deleted'),
+    reportPost: (id, reason, details) => mutate(`report:${id}`, () => api.report(id, reason, details), 'Report submitted'),
+  }}>{children}</AppContext.Provider>;
 };
 
-export const useApp = () => {
+export function useApp() {
   const context = useContext(AppContext);
   if (!context) throw new Error('useApp must be used within an AppProvider');
   return context;
-};
+}

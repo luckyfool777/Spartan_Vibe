@@ -1,30 +1,34 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { SJSU_USERS } from '../data/initialData';
 import { AlertCircle, Lock, ShieldCheck, User } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useApp();
+  const { login, register } = useApp();
+  const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const cleanUsername = username.trim().toLowerCase();
-    const matchedUser = SJSU_USERS.find(
-      user =>
-        user.username.toLowerCase() === cleanUsername ||
-        user.displayName.toLowerCase() === cleanUsername
-    );
-
-    if (!matchedUser) {
-      setErrorMessage('Use one of the available demo accounts: skye, hoang, jingfu, or meron.');
-      return;
-    }
-
+    if (isSubmitting) return;
     setErrorMessage('');
-    login(matchedUser.username);
+    setIsSubmitting(true);
+    try {
+      if (isRegistering) {
+        await register({ username: username.trim(), password, displayName: displayName.trim(), email: email.trim() });
+      } else {
+        await login(username.trim(), password);
+      }
+      setPassword('');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -43,7 +47,7 @@ export const LoginPage: React.FC = () => {
             Spartan Vibe
           </span>
           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#e5a823]/20 text-[#996500] border border-[#e5a823]/40">
-            UI Demo
+            Campus Community
           </span>
         </div>
         <p className="text-xs text-slate-500 font-medium">
@@ -60,12 +64,12 @@ export const LoginPage: React.FC = () => {
             Spartan ID Pass
           </h1>
           <p className="text-[11px] text-slate-500">
-            Sign in with a demo account to explore the prototype.
+            {isRegistering ? 'Create your Spartan Vibe account.' : 'Sign in to your Spartan Vibe account.'}
           </p>
         </div>
 
         {errorMessage && (
-          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+          <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
             <span className="leading-snug">{errorMessage}</span>
           </div>
@@ -73,36 +77,57 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Spartan ID / Username
+            <label htmlFor="account-username" className="block text-xs font-bold text-slate-700 mb-1">
+              Username
             </label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="text"
+                id="account-username"
                 required
                 autoComplete="username"
+                minLength={isRegistering ? 3 : undefined}
+                maxLength={24}
+                pattern={isRegistering ? '[a-zA-Z0-9_]+' : undefined}
+                disabled={isSubmitting}
                 value={username}
                 onChange={event => setUsername(event.target.value)}
-                placeholder="Enter your Spartan ID"
+                placeholder="Enter your username"
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:bg-white focus:outline-none focus:border-[#0055a2] focus:ring-1 focus:ring-[#0055a2]"
               />
             </div>
-            <p className="mt-1.5 text-[10px] text-slate-400">
-              Demo accounts: skye, hoang, jingfu, meron
-            </p>
+            {isRegistering && <p className="mt-1.5 text-[10px] text-slate-500">3–24 letters, numbers, or underscores.</p>}
           </div>
 
+          {isRegistering && (
+            <>
+              <div>
+                <label htmlFor="account-display-name" className="block text-xs font-bold text-slate-700 mb-1">Display name</label>
+                <input id="account-display-name" required maxLength={60} autoComplete="nickname" value={displayName} onChange={event => setDisplayName(event.target.value)} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:outline-none focus:border-[#0055a2]" />
+              </div>
+              <div>
+                <label htmlFor="account-email" className="block text-xs font-bold text-slate-700 mb-1">Email</label>
+                <input id="account-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:outline-none focus:border-[#0055a2]" />
+                <p className="mt-1.5 text-[10px] text-slate-500">Email delivery and verification are not available yet.</p>
+              </div>
+            </>
+          )}
+
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
+            <label htmlFor="account-password" className="block text-xs font-bold text-slate-700 mb-1">
               Password
             </label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="password"
+                id="account-password"
                 required
-                autoComplete="current-password"
+                minLength={isRegistering ? 8 : undefined}
+                maxLength={128}
+                autoComplete={isRegistering ? 'new-password' : 'current-password'}
+                disabled={isSubmitting}
                 value={password}
                 onChange={event => setPassword(event.target.value)}
                 placeholder="Enter your password"
@@ -113,16 +138,25 @@ export const LoginPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-2.5 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-xs active:scale-95"
+            disabled={isSubmitting}
+            className="w-full py-2.5 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white text-xs font-bold transition-all flex items-center justify-center gap-2 shadow-xs active:scale-95 disabled:opacity-50"
           >
             <ShieldCheck className="w-4 h-4 text-[#e5a823]" />
-            <span>Sign In to Spartan Vibe</span>
+            <span>{isSubmitting ? 'Please wait…' : isRegistering ? 'Create Account' : 'Sign In to Spartan Vibe'}</span>
           </button>
         </form>
 
+        <button type="button" disabled={isSubmitting} onClick={() => { setIsRegistering(value => !value); setErrorMessage(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
+          {isRegistering ? 'Already have an account? Sign in' : 'New here? Create an account'}
+        </button>
+
         <p className="text-[10px] text-center text-slate-400 border-t border-slate-100 pt-3">
-          UI prototype only. This screen is not connected to SJSU authentication.
+          These are Spartan Vibe accounts. This app does not connect to SJSU authentication or verify student enrollment.
         </p>
+        <details className="text-[10px] text-slate-500">
+          <summary className="cursor-pointer">Local development sample accounts</summary>
+          <p className="mt-1">skye, hoang, jingfu, meron · Password: SpartanDemo2026!</p>
+        </details>
       </div>
 
       <footer className="w-full max-w-sm text-center space-y-1 pb-2">

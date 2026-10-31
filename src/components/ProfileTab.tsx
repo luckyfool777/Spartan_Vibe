@@ -1,130 +1,129 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Bookmark, RotateCcw, Award, Check, LogOut } from 'lucide-react';
+import { Bookmark, LogOut, Pencil } from 'lucide-react';
 import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
-import { SJSU_USERS } from '../data/initialData';
 
 export const ProfileTab: React.FC = () => {
-  const { user, posts, resetDemoData, openRankGuide, switchUser, logout } = useApp();
+  const { user, posts, logout, updateProfile } = useApp();
+  const [isEditing, setIsEditing] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [error, setError] = useState('');
+  const savedPosts = posts.filter(post => user.savedPostIds.includes(post.id));
 
-  const savedPosts = posts.filter(p => (user?.savedPostIds || []).includes(p.id));
+  const startEditing = () => {
+    setDisplayName(user.displayName);
+    setBio(user.bio || '');
+    setAvatar(user.avatar || user.displayName.slice(0, 1));
+    setError('');
+    setIsEditing(true);
+  };
+
+  const saveProfile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isSaving) return;
+    if (!displayName.trim() || !avatar.trim()) {
+      setError('Please enter a display name and avatar initial.');
+      return;
+    }
+    setIsSaving(true);
+    setError('');
+    try {
+      const saved = await updateProfile({ displayName: displayName.trim(), bio: bio.trim(), avatar: avatar.trim() });
+      if (saved) setIsEditing(false);
+      else setError('Profile was not saved. Your changes are still here; please try again.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to save profile.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const signOut = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    setError('');
+    try {
+      await logout();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to sign out. Please try again.');
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <div className="space-y-4 pb-24">
-      {/* Current User Card */}
-      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs text-center relative overflow-hidden">
+      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs text-center">
         <div className="flex justify-center mb-2">
-          <UserAvatar name={user?.displayName || 'S'} size="xl" className="shadow-md" />
+          <UserAvatar name={user.avatar || user.displayName} size="xl" className="shadow-md" />
         </div>
-        <h2 className="font-spartan font-bold text-base text-slate-900">
-          {user?.displayName || 'Spartan'}
-        </h2>
-        <span className="inline-block mt-0.5 px-3 py-0.5 rounded-full text-xs font-bold bg-[#e5a823]/20 text-[#996500] border border-[#e5a823]/30">
-          {user?.rank || 'Spartan'}
-        </span>
-
-        {/* Stats */}
+        <h2 className="font-spartan font-bold text-base text-slate-900">{user.displayName}</h2>
+        <p className="text-xs text-slate-500 mt-1">@{user.username}</p>
+        {user.bio && <p className="text-xs text-slate-600 whitespace-pre-line break-words mt-3">{user.bio}</p>}
+        {user.email && (
+          <p className="text-[11px] text-slate-500 mt-3 break-all">
+            {user.email} · {user.emailVerified ? 'Email verified' : 'Email not verified'}
+          </p>
+        )}
         <div className="grid grid-cols-2 gap-3 mt-4 pt-3 border-t border-slate-100">
           <div className="bg-blue-50/60 p-2.5 rounded-2xl border border-blue-100/60">
-            <div className="text-lg font-black font-mono text-[#0055a2]">
-              {(user?.gloryKarma ?? 0).toLocaleString()}
-            </div>
-            <div className="text-[10px] uppercase font-bold text-slate-500">Spartan Glories</div>
+            <div className="text-lg font-black font-mono text-[#0055a2]">{posts.filter(post => post.author.username === user.username).length}</div>
+            <div className="text-[10px] uppercase font-bold text-slate-500">Your posts</div>
           </div>
           <div className="bg-amber-50/60 p-2.5 rounded-2xl border border-amber-100/60">
-            <div className="text-lg font-black font-mono text-[#996500]">
-              {user?.joinedPhalanxes?.length ?? 0}
-            </div>
-            <div className="text-[10px] uppercase font-bold text-slate-500">Sub-Vibes Joined</div>
+            <div className="text-lg font-black font-mono text-[#996500]">{user.joinedPhalanxes.length}</div>
+            <div className="text-[10px] uppercase font-bold text-slate-500">Interests selected</div>
           </div>
         </div>
-
-        <button
-          onClick={openRankGuide}
-          className="w-full mt-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-[#0055a2] text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-        >
-          <Award className="w-4 h-4 text-[#e5a823]" />
-          <span>View Spartan Standing & Ladder</span>
-        </button>
-      </div>
-
-      {/* Switch Between The 4 Users: Skye, Hoang, Jingfu, Meron */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0055a2]">
-            Switch Active User (4 Spartans)
-          </span>
-          <span className="text-[10px] text-slate-400 font-semibold">1-Tap Switch</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {SJSU_USERS.map((u) => {
-            const isCurrent = (user?.username || '').toLowerCase() === u.username.toLowerCase();
-            return (
-              <button
-                key={u.username}
-                onClick={() => switchUser(u.username)}
-                className={`p-2.5 rounded-2xl border transition-all text-left flex items-center gap-2.5 ${
-                  isCurrent
-                    ? 'border-[#0055a2] bg-blue-50/80 ring-2 ring-[#0055a2]/20'
-                    : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <UserAvatar name={u.displayName} size="md" />
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-xs text-slate-900 truncate flex items-center justify-between">
-                    <span>{u.displayName}</span>
-                    {isCurrent && <Check className="w-3.5 h-3.5 text-[#0055a2] shrink-0" />}
-                  </div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    u/{u.username}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Saved Posts Section */}
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-1.5 px-1 text-xs font-bold uppercase tracking-wider text-[#0055a2]">
-          <Bookmark className="w-4 h-4 text-[#0055a2]" />
-          <span>Saved Posts ({savedPosts.length})</span>
-        </div>
-
-        {savedPosts.length > 0 ? (
-          <div className="space-y-3">
-            {savedPosts.map(p => (
-              <PostCard key={p.id} post={p} />
-            ))}
-          </div>
-        ) : (
-          <div className="p-6 text-center rounded-2xl bg-white border border-slate-200 text-xs text-slate-400">
-            No saved posts yet. Tap the bookmark icon on any post to save it here.
-          </div>
+        <p className="text-[11px] text-slate-500 mt-3">Choose your interests in Communities.</p>
+        {!isEditing && (
+          <button onClick={startEditing} className="w-full mt-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-[#0055a2] text-xs font-bold flex items-center justify-center gap-1.5">
+            <Pencil className="w-4 h-4" /> Edit Profile
+          </button>
         )}
       </div>
 
-      {/* Log Out & Reset Data */}
-      <div className="pt-2 space-y-2">
-        <button
-          onClick={logout}
-          className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 border border-slate-200 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out of Spartan Vibe</span>
-        </button>
+      {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
 
-        <button
-          onClick={resetDemoData}
-          className="w-full py-2 rounded-xl bg-white border border-slate-200 text-[11px] font-semibold text-slate-400 hover:text-[#0055a2] flex items-center justify-center gap-1.5"
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span>Reset Sample SJSU Data</span>
-        </button>
+      {isEditing && (
+        <form onSubmit={saveProfile} className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+          <h3 className="text-sm font-bold text-[#0055a2]">Edit Profile</h3>
+          <div>
+            <label htmlFor="profile-name" className="block text-xs font-bold text-slate-700 mb-1">Display name</label>
+            <input id="profile-name" value={displayName} onChange={event => setDisplayName(event.target.value)} required maxLength={60} disabled={isSaving} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label htmlFor="profile-avatar" className="block text-xs font-bold text-slate-700 mb-1">Avatar initial</label>
+            <input id="profile-avatar" value={avatar} onChange={event => setAvatar(event.target.value)} required maxLength={1} disabled={isSaving} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label htmlFor="profile-bio" className="block text-xs font-bold text-slate-700 mb-1">About you</label>
+            <textarea id="profile-bio" value={bio} onChange={event => setBio(event.target.value)} maxLength={500} rows={4} disabled={isSaving} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm resize-y" />
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" disabled={isSaving} className="flex-1 rounded-full py-2 bg-[#0055a2] text-white text-xs font-bold disabled:opacity-50">{isSaving ? 'Saving…' : 'Save Changes'}</button>
+            <button type="button" disabled={isSaving} onClick={() => { setIsEditing(false); setError(''); }} className="flex-1 rounded-full py-2 bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-50">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-1.5 px-1 text-xs font-bold uppercase tracking-wider text-[#0055a2]">
+          <Bookmark className="w-4 h-4" /><span>Saved Posts ({savedPosts.length})</span>
+        </div>
+        {savedPosts.length > 0 ? savedPosts.map(post => <PostCard key={post.id} post={post} />) : (
+          <div className="p-6 text-center rounded-2xl bg-white border border-slate-200 text-xs text-slate-500">No saved posts yet. Tap the bookmark icon on any post to save it here.</div>
+        )}
       </div>
+
+      <button onClick={signOut} disabled={isSigningOut || isSaving} className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 border border-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50">
+        <LogOut className="w-3.5 h-3.5" /><span>{isSigningOut ? 'Signing Out…' : 'Sign Out of Spartan Vibe'}</span>
+      </button>
     </div>
   );
 };

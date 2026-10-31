@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Post, Comment } from '../types';
+import React, { useEffect, useState } from 'react';
+import { Comment } from '../types';
 import { useApp } from '../context/AppContext';
 import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
+import { relativeTime } from '../lib/format';
 import {
   ChevronLeft,
   X,
@@ -23,13 +24,26 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
   const { voteComment, addComment } = useApp();
   const [isReplying, setIsReplying] = useState(false);
   const [replyText, setReplyText] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSendReply = (e: React.FormEvent) => {
+  const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
-    addComment(postId, comment.id, replyText);
-    setReplyText('');
-    setIsReplying(false);
+    if (!replyText.trim() || isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      if (await addComment(postId, comment.id, replyText.trim())) {
+        setReplyText('');
+        setIsReplying(false);
+      } else {
+        setError('Reply was not saved. Please try again.');
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to save reply.');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const totalGlory = (comment?.upvotes ?? 0) - (comment?.downvotes ?? 0);
@@ -47,11 +61,11 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               {commentAuthor}
             </span>
             <span className="text-slate-300">•</span>
-            <span className="text-[10px] text-slate-400">{comment?.createdAt || 'Just now'}</span>
+            <span className="text-[10px] text-slate-400">{relativeTime(comment.createdAt)}</span>
           </div>
 
           {/* Comment Content */}
-          <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed mb-1">
+          <div className="text-xs text-slate-700 whitespace-pre-line break-words [overflow-wrap:anywhere] leading-relaxed mb-1">
             {comment.content}
           </div>
 
@@ -60,6 +74,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
             <div className="flex items-center gap-0.5 bg-slate-100 px-1.5 py-0.2 rounded-full border border-slate-200">
               <button
                 onClick={() => voteComment(postId, comment.id, 1)}
+                aria-label={`Upvote comment by ${commentAuthor}`}
                 className={`p-0.5 ${comment.userVote === 1 ? 'text-[#0055a2]' : 'text-slate-400 hover:text-[#0055a2]'}`}
               >
                 <ArrowBigUp className={`w-3.5 h-3.5 ${comment.userVote === 1 ? 'fill-[#0055a2]' : ''}`} />
@@ -69,6 +84,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               </span>
               <button
                 onClick={() => voteComment(postId, comment.id, -1)}
+                aria-label={`Downvote comment by ${commentAuthor}`}
                 className={`p-0.5 ${comment.userVote === -1 ? 'text-rose-500' : 'text-slate-400 hover:text-rose-500'}`}
               >
                 <ArrowBigDown className={`w-3.5 h-3.5 ${comment.userVote === -1 ? 'fill-rose-500' : ''}`} />
@@ -76,6 +92,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
             </div>
 
             <button
+              disabled={isSending}
               onClick={() => setIsReplying(!isReplying)}
               className="text-[10px] font-bold text-[#0055a2] hover:underline flex items-center gap-0.5"
             >
@@ -89,6 +106,10 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
             <form onSubmit={handleSendReply} className="mt-2 flex items-center gap-1.5">
               <input
                 type="text"
+                required
+                maxLength={2000}
+                aria-label={`Reply to ${commentAuthor}`}
+                disabled={isSending}
                 autoFocus
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
@@ -97,13 +118,14 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               />
               <button
                 type="submit"
-                disabled={!replyText.trim()}
+                disabled={!replyText.trim() || isSending}
                 className="px-3 py-1.5 rounded-full bg-[#0055a2] text-white font-bold text-xs disabled:opacity-40"
               >
-                Send
+                {isSending ? 'Saving…' : 'Send'}
               </button>
             </form>
           )}
+          {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
 
           {/* Nested Replies */}
           {comment.replies && comment.replies.length > 0 && (
@@ -127,24 +149,43 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
 export const PostDetailModal: React.FC = () => {
   const { selectedPost, setSelectedPost, addComment, user } = useApp();
   const [commentText, setCommentText] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setCommentText('');
+    setError('');
+  }, [selectedPost?.id, user.username]);
 
   if (!selectedPost) return null;
 
-  const handleSendComment = (e: React.FormEvent) => {
+  const handleSendComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentText.trim()) return;
-    addComment(selectedPost.id, null, commentText);
-    setCommentText('');
+    if (!commentText.trim() || isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      if (await addComment(selectedPost.id, null, commentText.trim())) {
+        setCommentText('');
+      } else {
+        setError('Comment was not saved. Please try again.');
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to save comment.');
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const comments = selectedPost.comments || [];
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#f4f7fb] flex flex-col animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" aria-label="Post details" className="fixed inset-0 z-50 bg-[#f4f7fb] flex flex-col animate-in fade-in duration-150">
       {/* Sticky Mobile Header */}
       <header className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-slate-200 h-14 px-3 flex items-center justify-between">
         <button
           onClick={() => setSelectedPost(null)}
+          aria-label="Close post details"
           className="flex items-center gap-1 text-xs font-bold text-[#0055a2] p-1"
         >
           <ChevronLeft className="w-5 h-5" />
@@ -164,7 +205,7 @@ export const PostDetailModal: React.FC = () => {
       </header>
 
       {/* Scrollable Post & Comments Content */}
-      <div className="flex-1 overflow-y-auto p-3 pb-24 max-w-md mx-auto w-full space-y-3.5">
+      <div className="flex-1 overflow-y-auto p-3 pb-24 max-w-2xl mx-auto w-full space-y-3.5">
         {/* Post Card */}
         <PostCard post={selectedPost} isDetailed={true} />
 
@@ -199,19 +240,24 @@ export const PostDetailModal: React.FC = () => {
 
       {/* Sticky Bottom Comment Bar (Phone Friendly) */}
       <div className="fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 p-2.5 shadow-lg">
-        <form onSubmit={handleSendComment} className="max-w-md mx-auto flex items-center gap-2">
+        {error && <p role="alert" className="max-w-2xl mx-auto mb-2 text-xs text-rose-700">{error}</p>}
+        <form onSubmit={handleSendComment} className="max-w-2xl mx-auto flex items-center gap-2">
           <input
             type="text"
+            required
+            maxLength={2000}
+            disabled={isSending}
+            aria-label="Add a comment"
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}
-            placeholder="Add a comment as Spartan..."
+            placeholder={`Comment as ${user.displayName}…`}
             className="flex-1 px-4 py-2 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#0055a2]"
           />
           <button
             type="submit"
-            disabled={!commentText.trim()}
+            disabled={!commentText.trim() || isSending}
             className="w-9 h-9 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white flex items-center justify-center disabled:opacity-40 shadow-xs active:scale-95 transition-transform shrink-0"
-            aria-label="Send comment"
+            aria-label={isSending ? 'Saving comment' : 'Send comment'}
           >
             <Send className="w-4 h-4" />
           </button>

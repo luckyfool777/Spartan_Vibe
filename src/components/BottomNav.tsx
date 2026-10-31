@@ -16,7 +16,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 }) => {
   return (
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 safe-bottom shadow-lg">
-      <div className="max-w-md mx-auto h-16 px-4 flex items-center justify-around">
+      <div className="max-w-2xl mx-auto h-16 px-4 flex items-center justify-around">
         {/* Home Feed */}
         <button
           onClick={() => onSelectTab('feed')}

@@ -11,7 +11,6 @@ import {
   Award,
   Users,
   PlusCircle,
-  RotateCcw,
   ExternalLink,
   ChevronRight,
   ShieldCheck,
@@ -35,7 +34,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, onCloseMobile })
     openRankGuide,
     openCreatePost,
     toggleJoinPhalanx,
-    resetDemoData,
   } = useApp();
 
   const feedItems: { id: FeedSort; label: string; icon: React.ReactNode; badge?: string }[] = [
@@ -230,13 +228,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, onCloseMobile })
             <ChevronRight className="w-3.5 h-3.5 text-pink-400" />
           </button>
 
-          <button
-            onClick={resetDemoData}
-            className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-medium text-slate-500 hover:text-pink-700 hover:bg-pink-50 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-pink-400" />
-            <span>Reset Demo SJSU Data</span>
-          </button>
         </div>
       </aside>
     </>

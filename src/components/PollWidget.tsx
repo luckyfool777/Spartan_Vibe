@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Poll } from '../types';
 import { useApp } from '../context/AppContext';
 import { CheckCircle2, Clock, Users, BarChart3, ChevronRight } from 'lucide-react';
@@ -10,22 +10,53 @@ interface PollWidgetProps {
 }
 
 export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = false }) => {
-  const { votePoll } = useApp();
+  const { votePoll, user } = useApp();
+  const radioGroupId = useId();
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(
     poll.userVotedOptionId || null
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    setSelectedOptionId(poll.userVotedOptionId || null);
+    setError('');
+  }, [user.username, poll.id, poll.userVotedOptionId]);
+
+  useEffect(() => {
+    const delay = Date.parse(poll.expiresAt) - Date.now();
+    if (!Number.isFinite(delay) || delay <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(delay + 50, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [poll.expiresAt]);
 
   const hasVoted = Boolean(poll.userVotedOptionId);
-  const totalVotes = Math.max(poll.totalVotes, 1);
+  const deadline = Date.parse(poll.expiresAt);
+  const isClosed = Boolean(poll.isClosed) || (Number.isFinite(deadline) && deadline <= now);
+  const showResults = hasVoted || isClosed;
+  const deadlineLabel = Number.isFinite(deadline)
+    ? new Date(deadline).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : poll.expiresAt;
 
   const handleSelectOption = (optId: string) => {
+    if (isClosed || isSubmitting) return;
     setSelectedOptionId(optId);
+    setError('');
   };
 
-  const handleCastVote = (e: React.MouseEvent) => {
+  const handleCastVote = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (selectedOptionId) {
-      votePoll(postId, selectedOptionId);
+    if (!selectedOptionId || isClosed || isSubmitting) return;
+    setIsSubmitting(true);
+    setError('');
+    try {
+      const saved = await votePoll(postId, selectedOptionId);
+      if (!saved) setError('Your vote was not saved. Please try again.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to save your vote.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -41,7 +72,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
         </div>
         <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
           <Clock className="w-3.5 h-3.5 text-[#e5a823]" />
-          <span>{poll.expiresAt}</span>
+          <span>{isClosed ? 'Closed' : 'Closes'} {deadlineLabel}</span>
         </div>
       </div>
 
@@ -52,17 +83,16 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
       )}
 
       {/* Options list */}
-      <div className="space-y-2.5">
+      <fieldset disabled={isClosed || isSubmitting} className="space-y-2.5" aria-label={poll.question || 'Poll choices'}>
         {poll.options.map((option) => {
           const isUserPick = poll.userVotedOptionId === option.id;
           const isSelected = selectedOptionId === option.id;
           const percentage = Math.round((option.votes / (poll.totalVotes || 1)) * 100);
 
           return (
-            <div
+            <label
               key={option.id}
-              onClick={() => handleSelectOption(option.id)}
-              className={`relative overflow-hidden group cursor-pointer transition-all duration-200 rounded-xl border p-3 ${
+              className={`block relative overflow-hidden group transition-all duration-200 rounded-xl border p-3 ${isClosed || isSubmitting ? 'cursor-default' : 'cursor-pointer'} ${
                 isUserPick
                   ? 'border-[#0055a2] bg-blue-50/60 ring-1 ring-[#0055a2]/30'
                   : isSelected
@@ -71,8 +101,9 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
               }`}
             >
               {/* Animated Progress Bar behind content */}
-              {hasVoted && (
+              {showResults && (
                 <div
+                  aria-hidden="true"
                   className={`absolute inset-y-0 left-0 transition-all duration-700 ease-out rounded-lg ${
                     isUserPick
                       ? 'bg-gradient-to-r from-blue-200/90 to-[#e5a823]/30 border-r-2 border-[#0055a2]'
@@ -85,22 +116,9 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
               {/* Option Content */}
               <div className="relative z-10 flex items-center justify-between gap-3 text-sm">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-4 h-4 rounded-full flex items-center justify-center border shrink-0 transition-colors ${
-                      isUserPick
-                        ? 'border-[#0055a2] bg-[#0055a2] text-white'
-                        : isSelected
-                        ? 'border-[#0055a2] bg-blue-100'
-                        : 'border-slate-300 group-hover:border-[#0055a2]'
-                    }`}
-                  >
-                    {isUserPick && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                    {!isUserPick && isSelected && (
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#0055a2]" />
-                    )}
-                  </div>
+                  <input type="radio" name={radioGroupId} value={option.id} checked={isSelected} onChange={() => handleSelectOption(option.id)} className="w-4 h-4 shrink-0 accent-[#0055a2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0055a2]" />
                   <span
-                    className={`truncate font-medium text-xs md:text-sm ${
+                    className={`break-words font-medium text-xs md:text-sm ${
                       isUserPick ? 'text-[#0055a2] font-bold' : 'text-slate-800'
                     }`}
                   >
@@ -110,7 +128,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
 
                 {/* Vote stats */}
                 <div className="flex items-center gap-2 shrink-0 text-xs font-mono">
-                  {hasVoted && (
+                  {showResults && (
                     <span
                       className={`font-bold ${
                         isUserPick ? 'text-[#0055a2]' : 'text-slate-600'
@@ -119,7 +137,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
                       {percentage}%
                     </span>
                   )}
-                  {hasVoted && !compact && (
+                  {showResults && !compact && (
                     <span className="text-[11px] text-slate-400 font-sans">
                       ({(option.votes ?? 0).toLocaleString()} votes)
                     </span>
@@ -129,31 +147,35 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
                   )}
                 </div>
               </div>
-            </div>
+            </label>
           );
         })}
-      </div>
+      </fieldset>
+
+      {error && <p role="alert" className="mt-3 text-xs text-rose-700">{error}</p>}
 
       {/* Footer action bar */}
       <div className="mt-3 pt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100">
         <div className="flex items-center gap-1.5">
           <Users className="w-3.5 h-3.5 text-[#0055a2]" />
           <span className="font-bold text-slate-800">{(poll.totalVotes ?? 0).toLocaleString()}</span>
-          <span>Spartans voted</span>
+          <span>{poll.totalVotes === 1 ? 'Spartan voted' : 'Spartans voted'}</span>
         </div>
 
         <div className="flex items-center gap-2">
-          {(!hasVoted || selectedOptionId !== poll.userVotedOptionId) && selectedOptionId && (
+          {!isClosed && (!hasVoted || selectedOptionId !== poll.userVotedOptionId) && selectedOptionId && (
             <button
+              type="button"
               onClick={handleCastVote}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#0055a2] to-[#006bd1] hover:from-[#004585] hover:to-[#0055a2] text-white font-bold text-xs uppercase tracking-wider shadow-xs transition-all active:scale-95"
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#0055a2] to-[#006bd1] hover:from-[#004585] hover:to-[#0055a2] text-white font-bold text-xs uppercase tracking-wider shadow-xs transition-all active:scale-95 disabled:opacity-50"
             >
-              <span>{hasVoted ? 'Change Vote' : 'Cast Vote'}</span>
+              <span>{isSubmitting ? 'Saving…' : hasVoted ? 'Change Vote' : 'Cast Vote'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
 
-          {hasVoted && selectedOptionId === poll.userVotedOptionId && (
+          {isClosed ? <span className="font-semibold text-slate-600">Voting closed</span> : hasVoted && selectedOptionId === poll.userVotedOptionId && (
             <span className="text-[11px] font-bold text-[#0055a2] flex items-center gap-1 bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#0055a2]" />
               Ballot Cast

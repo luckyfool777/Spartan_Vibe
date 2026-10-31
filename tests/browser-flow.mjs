@@ -1,0 +1,194 @@
+/**
+ * A real UI-to-SQLite smoke test. Every run gets its own temporary database,
+ * random API/UI ports, and two isolated browser contexts. No user data is reset.
+ * Run: npm run test:e2e
+ * PLAYWRIGHT_CHROME=chrome selects installed Chrome; an executable path also works.
+ */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect as playwrightExpect } from '@playwright/test';
+import { createServer as createViteServer } from 'vite';
+import { createApp } from '../server/app.mjs';
+
+const expect = playwrightExpect.configure({ timeout: 10_000 });
+const dataDir = await mkdtemp(join(tmpdir(), 'spartan-vibe-browser-'));
+const errors = [];
+let api;
+let ui;
+let browser;
+
+function launchOptions() {
+  const selected = process.env.PLAYWRIGHT_CHROME;
+  if (selected) return ['chrome', '1', 'true'].includes(selected)
+    ? { channel: 'chrome' }
+    : { executablePath: selected };
+  const windowsChrome = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'];
+  return process.platform === 'win32' && windowsChrome.some(existsSync) ? { channel: 'chrome' } : {};
+}
+
+async function register(page, username, name) {
+  await page.getByRole('button', { name: 'New here? Create an account' }).click();
+  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Display name', { exact: true }).fill(name);
+  await page.getByLabel('Email', { exact: true }).fill(`${username}@example.test`);
+  await page.getByLabel('Password', { exact: true }).fill('BrowserTest2026!');
+  await page.getByRole('button', { name: 'Create Account', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Create Post', exact: true }).first()).toBeVisible();
+}
+
+async function state(page) {
+  const response = await page.request.get('/api/state');
+  assert.equal(response.status(), 200, 'Authenticated browser can read its own server snapshot');
+  return response.json();
+}
+
+async function noHorizontalOverflow(page, label) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+  }));
+  assert.ok(dimensions.content <= dimensions.viewport + 1,
+    `${label}: document width ${dimensions.content}px exceeds ${dimensions.viewport}px viewport`);
+}
+
+try {
+  api = await createApp({ dataDir });
+  await new Promise((resolve, reject) => {
+    api.server.once('error', reject);
+    api.server.listen(0, '127.0.0.1', resolve);
+  });
+  const apiUrl = `http://127.0.0.1:${api.server.address().port}`;
+  ui = await createViteServer({
+    configFile: 'vite.config.ts',
+    server: { port: 0, host: '127.0.0.1', allowedHosts: ['localhost'], proxy: { '/api': { target: apiUrl, changeOrigin: false } } },
+  });
+  await ui.listen();
+  const baseURL = `http://127.0.0.1:${ui.httpServer.address().port}`;
+  browser = await chromium.launch({ headless: true, ...launchOptions() });
+  const contextA = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const contextB = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } });
+  const [a, b] = await Promise.all([contextA.newPage(), contextB.newPage()]);
+  for (const page of [a, b]) {
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(10_000);
+  }
+  await Promise.all([a.goto('/'), b.goto('/')]);
+  const suffix = Date.now().toString(36);
+  await register(a, `testa_${suffix}`, 'Campus Creator');
+  await noHorizontalOverflow(a, 'Mobile feed');
+
+  // Explicit interests belong to account A, independently of account B.
+  await a.getByRole('button', { name: 'SJSU Hub', exact: true }).click();
+  const parking = a.getByText('Parking', { exact: true }).locator('xpath=../../..');
+  await parking.getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect(parking.getByRole('button', { name: 'Following', exact: true })).toBeVisible();
+  assert.deepEqual((await state(a)).user.joinedPhalanxes, ['sjsu_parking']);
+
+  // Publish first fails once at the network boundary. The UI must keep the draft.
+  await a.getByRole('button', { name: 'Create Post', exact: true }).click();
+  let create = a.getByRole('dialog', { name: 'New SJSU Post' });
+  await create.getByRole('button', { name: 'Poll', exact: true }).click();
+  const title = `Where should our team meet? ${suffix}`;
+  await create.getByLabel('Poll question', { exact: true }).fill(title);
+  await create.getByLabel('Category', { exact: true }).selectOption('sjsu_parking');
+  await create.getByLabel('Choice 1', { exact: true }).fill('MLK Library');
+  await create.getByLabel('Choice 2', { exact: true }).fill('Student Union');
+  await create.getByLabel('Post details', { exact: true }).fill('Choose a place for our next project meeting.');
+  await a.route('**/api/posts', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary test outage.' }) }), { times: 1 });
+  await create.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(create.getByRole('alert')).toContainText('not published');
+  await expect(create.getByLabel('Poll question', { exact: true })).toHaveValue(title);
+  assert.equal((await state(a)).posts.some(post => post.title === title), false, 'A failed publish must not invent a saved post');
+  await noHorizontalOverflow(a, 'Mobile create poll');
+
+  await create.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(create).toHaveCount(0);
+  let detailA = a.getByRole('dialog', { name: 'Post details' });
+  await expect(detailA.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
+  const id = new URL(a.url()).searchParams.get('post');
+  assert.ok(id, 'Publishing opens the newly saved post');
+  await detailA.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(async () => (await state(a)).user.savedPostIds).toContain(id);
+  await detailA.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(a.getByText('Link Copied! 💙💛', { exact: true })).toBeVisible();
+  const shareURL = await a.evaluate(() => navigator.clipboard.readText());
+  assert.equal(new URL(shareURL).searchParams.get('post'), id);
+
+  // Account B registers from the actual shared link and must see the same post.
+  await b.goto(shareURL);
+  await register(b, `testb_${suffix}`, 'Campus Voter');
+  const detailB = b.getByRole('dialog', { name: 'Post details' });
+  await expect(detailB.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
+  let snapshotB = await state(b);
+  assert.deepEqual(snapshotB.user.savedPostIds, [], 'Bookmarks do not leak between accounts');
+  assert.deepEqual(snapshotB.user.joinedPhalanxes, [], 'Interests do not leak between accounts');
+  await detailB.getByRole('radio', { name: 'MLK Library', exact: true }).check();
+  // A successful write must remain visible even if its follow-up refresh fails.
+  await b.route('**/api/state', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary refresh outage.' }) }), { times: 1 });
+  await detailB.getByRole('button', { name: 'Cast Vote', exact: true }).click();
+  await expect(detailB.getByText('Ballot Cast', { exact: true })).toBeVisible();
+  await expect(detailB.getByRole('radio', { name: /MLK Library/ })).toBeChecked();
+  await expect(b.getByRole('alert')).toContainText('Temporary refresh outage.');
+  await detailB.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await b.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(b.getByRole('alert')).toHaveCount(0);
+  await b.getByRole('heading', { name: title, exact: true, level: 2 }).click();
+  await detailB.getByRole('radio', { name: /Student Union/ }).check();
+  await detailB.getByRole('button', { name: 'Change Vote', exact: true }).click();
+  await expect(detailB.getByText('Ballot Cast', { exact: true })).toBeVisible();
+  snapshotB = await state(b);
+  const votedPost = snapshotB.posts.find(post => post.id === id);
+  assert.equal(votedPost.poll.totalVotes, 1, 'Changing a vote must keep exactly one ballot');
+  assert.equal(votedPost.poll.options.find(option => option.text === 'MLK Library').votes, 0);
+  assert.equal(votedPost.poll.options.find(option => option.text === 'Student Union').votes, 1);
+  assert.equal(votedPost.poll.userVotedOptionId, votedPost.poll.options.find(option => option.text === 'Student Union').id);
+  await detailB.getByLabel('Add a comment', { exact: true }).fill('Student Union works for me after class.');
+  await detailB.getByRole('button', { name: 'Send comment', exact: true }).click();
+  await expect(detailB.getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
+  await expect(detailB.getByLabel('Add a comment', { exact: true })).toHaveValue('');
+  await noHorizontalOverflow(b, 'Desktop post details');
+  await mkdir('test-results', { recursive: true });
+  await expect(b.getByText('Comment added', { exact: true })).toHaveCount(0);
+  await b.screenshot({ path: 'test-results/desktop.png', animations: 'disabled' });
+
+  // A refreshes persisted data, sees B's vote/comment, but has not voted itself.
+  await a.reload();
+  detailA = a.getByRole('dialog', { name: 'Post details' });
+  await expect(detailA.getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
+  const snapshotA = await state(a);
+  const creatorPost = snapshotA.posts.find(post => post.id === id);
+  assert.equal(creatorPost.poll.totalVotes, 1);
+  assert.equal(creatorPost.poll.userVotedOptionId, undefined, 'B voting must not mark A as having voted');
+  await expect(detailA.getByRole('radio', { name: 'Student Union', exact: true })).not.toBeChecked();
+  assert.deepEqual(snapshotA.user.savedPostIds, [id]);
+  assert.deepEqual(snapshotA.user.joinedPhalanxes, ['sjsu_parking']);
+  await noHorizontalOverflow(a, 'Mobile post details');
+  await a.screenshot({ path: 'test-results/mobile.png', animations: 'disabled' });
+
+  // Filters are URL state: refresh and opening/closing a post preserve them.
+  await detailA.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await a.getByRole('button', { name: /🚗.*Parking/ }).click();
+  await a.getByRole('combobox', { name: 'Content type', exact: true }).selectOption('poll');
+  await a.getByRole('button', { name: 'Most upvoted', exact: true }).click();
+  const filteredURL = a.url();
+  await a.reload();
+  await expect(a.getByRole('combobox', { name: 'Content type', exact: true })).toHaveValue('poll');
+  assert.equal(new URL(a.url()).searchParams.get('category'), 'sjsu_parking');
+  assert.equal(new URL(a.url()).searchParams.get('sort'), 'top');
+  await a.getByRole('heading', { name: title, exact: true, level: 2 }).click();
+  await expect(a.getByRole('dialog', { name: 'Post details' })).toBeVisible();
+  await a.getByRole('button', { name: 'Close post details', exact: true }).click();
+  assert.equal(a.url(), filteredURL, 'Closing detail returns to the same feed filters');
+  await noHorizontalOverflow(a, 'Mobile filtered feed');
+
+  assert.deepEqual(errors, [], 'No browser JavaScript errors');
+  console.log('Browser flow passed: registration, persisted poll, isolated accounts, vote changes, comments, failed draft, failed refresh recovery, share link, filters, mobile/desktop layouts.');
+  console.log(`Isolated test database: ${dataDir}`);
+} finally {
+  await browser?.close();
+  await ui?.close();
+  await api?.close();
+}

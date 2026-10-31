@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Post } from '../types';
 import { useApp } from '../context/AppContext';
 import {
@@ -9,10 +9,12 @@ import {
   ExternalLink,
   Trash2,
   ArrowBigUp,
-  ArrowBigDown
+  ArrowBigDown,
+  Flag
 } from 'lucide-react';
 import { PollWidget } from './PollWidget';
 import { UserAvatar } from './UserAvatar';
+import { relativeTime } from '../lib/format';
 
 interface PostCardProps {
   post: Post;
@@ -25,25 +27,29 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
     setSelectedPost,
     setActivePhalanxId,
     toggleSavePost,
-    openAwardModal,
     deletePost,
     user,
     showToast,
+    reportPost,
   } = useApp();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reason, setReason] = useState('Spam');
+  const [details, setDetails] = useState('');
+  const [reportPending, setReportPending] = useState(false);
 
   const authorName = post?.author?.username || 'Spartan';
   const isAuthor = authorName.toLowerCase() === (user?.username || '').toLowerCase();
   const isSaved = (user?.savedPostIds || []).includes(post?.id);
   const totalGlory = (post?.upvotes ?? 0) - (post?.downvotes ?? 0);
 
-  const handleShare = (e: React.MouseEvent) => {
+  const handleShare = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const shareUrl = `${window.location.origin}/#post-${post.id}`;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(shareUrl);
+    const shareUrl = `${window.location.origin}/?post=${encodeURIComponent(post.id)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
       showToast('Link Copied! 💙💛', 'Copied to clipboard.', 'info');
-    } else {
-      showToast('Post Ready', `Reference: #${post.id}`, 'info');
+    } catch {
+      showToast('Could not copy link', 'Open this post and copy its address from your browser.', 'info');
     }
   };
 
@@ -86,7 +92,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
                   {authorName}
                 </span>
               </div>
-              <span className="text-[10px] text-slate-400">{post?.createdAt || 'Just now'}</span>
+              <span className="text-[10px] text-slate-400">{relativeTime(post.createdAt)}</span>
             </div>
           </div>
 
@@ -124,7 +130,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
 
         {/* Post Title */}
         <h2
-          className={`font-bold text-slate-900 mb-1.5 leading-snug ${
+          className={`font-bold text-slate-900 mb-1.5 leading-snug break-words [overflow-wrap:anywhere] ${
             isDetailed ? 'text-lg font-spartan' : 'text-sm sm:text-base'
           }`}
         >
@@ -148,7 +154,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         {/* Content Body */}
         {post.content && (
           <p
-            className={`text-xs sm:text-sm text-slate-600 whitespace-pre-line leading-relaxed mb-2.5 ${
+            className={`text-xs sm:text-sm text-slate-600 whitespace-pre-line break-words [overflow-wrap:anywhere] leading-relaxed mb-2.5 ${
               !isDetailed ? 'line-clamp-3' : ''
             }`}
           >
@@ -234,14 +240,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             <span>{post.commentCount}</span>
           </button>
 
-          {/* Award */}
-          <button
-            onClick={() => openAwardModal(post.id)}
-            className="p-2 rounded-full hover:bg-amber-50 text-slate-400 hover:text-[#e5a823] transition-colors"
-            title="Bestow Award"
-          >
-            <span className="text-xs">🏆</span>
-          </button>
+          <button onClick={() => setReportOpen(value => !value)} aria-label="Report post" className="p-2 rounded-full text-slate-400 hover:text-rose-600"><Flag className="w-3.5 h-3.5" /></button>
 
           {/* Share */}
           <button
@@ -266,7 +265,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           {/* Delete (if author) */}
           {isAuthor && (
             <button
-              onClick={() => deletePost(post.id)}
+              onClick={() => { if (window.confirm('Delete this post and its comments? This cannot be undone.')) void deletePost(post.id); }}
               className="p-2 rounded-full hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
               title="Delete"
             >
@@ -274,6 +273,17 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             </button>
           )}
         </div>
+        {reportOpen && <form onClick={event => event.stopPropagation()} onSubmit={async event => {
+          event.preventDefault();
+          if (reportPending) return;
+          setReportPending(true);
+          try { if (await reportPost(post.id, reason, details)) { setReportOpen(false); setDetails(''); } }
+          finally { setReportPending(false); }
+        }} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+          <label className="block text-xs font-bold">Report reason<select aria-label="Report reason" value={reason} onChange={event => setReason(event.target.value)} className="block w-full mt-1 rounded-lg border border-slate-200 p-2"><option>Spam</option><option>Harassment</option><option>Inappropriate content</option><option>Other</option></select></label>
+          <textarea aria-label="Report details" value={details} onChange={event => setDetails(event.target.value)} maxLength={1000} placeholder="Additional details (optional)" className="w-full rounded-lg border border-slate-200 p-2 text-xs" />
+          <div className="flex gap-2"><button type="submit" disabled={reportPending} className="rounded-full bg-[#0055a2] px-3 py-1.5 text-xs text-white disabled:opacity-50">{reportPending ? 'Sending…' : 'Submit report'}</button><button type="button" onClick={() => setReportOpen(false)} className="text-xs text-slate-500">Cancel</button></div>
+        </form>}
       </div>
     </article>
   );

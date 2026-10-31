@@ -72,6 +72,8 @@ export interface Post {
     spear: number;
   };
   userSaved?: boolean;
+  participantCount?: number;
+  weeklyParticipantCount?: number;
 }
 
 export interface Phalanx {
@@ -89,6 +91,10 @@ export interface Phalanx {
 }
 
 export interface UserProfile {
+  id?: string;
+  email?: string;
+  emailVerified?: boolean;
+  bio?: string;
   username: string;
   displayName: string;
   avatar: string;
@@ -98,4 +104,23 @@ export interface UserProfile {
   shieldCount: number;
   joinedPhalanxes: string[];
   savedPostIds: string[];
+}
+
+export interface CreatePostInput {
+  title: string;
+  content: string;
+  type: PostType;
+  phalanxId: string;
+  mediaUrl?: string;
+  linkUrl?: string;
+  pollOptions?: string[];
+  pollDurationDays?: number;
+  tags?: string[];
+}
+
+export interface RegisterInput {
+  username: string;
+  displayName: string;
+  email: string;
+  password: string;
 }

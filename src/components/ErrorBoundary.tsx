@@ -24,11 +24,6 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = () => {
-    try {
-      localStorage.clear();
-    } catch (e) {
-      console.error(e);
-    }
     window.location.reload();
   };
 
@@ -53,7 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
               className="w-full py-2.5 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs transition-all active:scale-95"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Reset & Reload Feed</span>
+              <span>Reload Feed</span>
             </button>
           </div>
         </div>

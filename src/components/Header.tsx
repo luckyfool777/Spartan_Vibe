@@ -13,7 +13,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
 
   return (
     <header className="sticky top-0 z-30 w-full bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs">
-      <div className="max-w-md mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
         {showSearch ? (
           <div className="flex-1 flex items-center gap-2 animate-in fade-in duration-150">
             <div className="relative flex-1">
@@ -91,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
                 title={`Logged in as ${user?.displayName || 'Spartan'}. Tap to view profile or switch user.`}
               >
                 <UserAvatar name={user?.displayName || 'S'} size="xs" />
-                <span className="font-mono text-[11px] font-bold">{(user?.gloryKarma ?? 0).toLocaleString()}</span>
+                <span className="text-[11px] font-bold max-w-20 truncate">{user.displayName}</span>
               </button>
             </div>
           </>

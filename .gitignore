@@ -8,3 +8,8 @@ coverage/
 !.env.example
 .codex-presentation/
 tmp/
+server/.data/
+test-results/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { BottomNav, MobileTab } from './components/BottomNav';
@@ -12,6 +12,7 @@ import { CommunitiesTab } from './components/CommunitiesTab';
 import { ProfileTab } from './components/ProfileTab';
 import { LoginPage } from './components/LoginPage';
 import { Shield, X } from 'lucide-react';
+import { navigate, NAVIGATION_EVENT, params } from './lib/navigation';
 
 const MainApp: React.FC = () => {
   const {
@@ -24,14 +25,32 @@ const MainApp: React.FC = () => {
     searchQuery,
     openCreatePost,
     isAuthenticated,
+    isLoading,
+    loadError,
+    refresh,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<MobileTab>('feed');
+  const readTab = (): MobileTab => {
+    const tab = params().get('tab');
+    return ['feed', 'polls', 'communities', 'profile'].includes(tab || '') ? tab as MobileTab : 'feed';
+  };
+  const [activeTab, updateActiveTab] = useState<MobileTab>(readTab);
+  const [contentType, setContentType] = useState(() => params().get('type') || 'all');
+  const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null });
+  useEffect(() => {
+    const sync = () => { updateActiveTab(readTab()); setContentType(params().get('type') || 'all'); };
+    window.addEventListener('popstate', sync);
+    window.addEventListener(NAVIGATION_EVENT, sync);
+    return () => { window.removeEventListener('popstate', sync); window.removeEventListener(NAVIGATION_EVENT, sync); };
+  }, []);
+
+  if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
 
   // If user is not authenticated, show the phone-optimized Login Page
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-[#f4f7fb]">
+        {loadError && <div role="alert" className="p-3 text-center text-sm text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline">Retry</button></div>}
         <LoginPage />
         <ToastContainer />
       </div>
@@ -45,6 +64,8 @@ const MainApp: React.FC = () => {
     if (activeTab === 'polls' && post.type !== 'poll') {
       return false;
     }
+    if (activeTab === 'feed' && contentType === 'poll' && post.type !== 'poll') return false;
+    if (activeTab === 'feed' && contentType === 'discussion' && post.type === 'poll') return false;
     // Phalanx filter
     if (activePhalanxId && post.phalanxId !== activePhalanxId) {
       return false;
@@ -71,7 +92,7 @@ const MainApp: React.FC = () => {
       return ((b.upvotes ?? 0) - (b.downvotes ?? 0)) - ((a.upvotes ?? 0) - (a.downvotes ?? 0));
     }
     if (feedSort === 'new') {
-      return String(b.id || '').localeCompare(String(a.id || ''));
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id);
     }
     if (feedSort === 'top') {
       return ((b.upvotes ?? 0) - (b.downvotes ?? 0)) - ((a.upvotes ?? 0) - (a.downvotes ?? 0));
@@ -82,12 +103,14 @@ const MainApp: React.FC = () => {
   const activePhalanx = phalanxes.find(p => p.id === activePhalanxId);
 
   return (
-    <div className="min-h-screen bg-[#f4f7fb] text-slate-800 flex flex-col font-sans select-none antialiased">
+    <div className="min-h-screen bg-[#f4f7fb] text-slate-800 flex flex-col font-sans antialiased">
       {/* Phone Header */}
       <Header onOpenProfile={() => setActiveTab('profile')} />
 
       {/* Main Container max-w-md for phone optimization */}
-      <main className="flex-1 max-w-md mx-auto w-full px-3 py-3">
+      <main className="flex-1 max-w-2xl mx-auto w-full px-3 py-3">
+        {loadError && <div role="alert" className="mb-3 p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline font-bold">Retry</button></div>}
+        {params().get('post') && !posts.some(post => post.id === params().get('post')) && !loadError && <div role="status" className="mb-3 p-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">This post is unavailable or has been deleted. <button onClick={() => navigate({ post: null }, true)} className="text-[#0055a2] underline">Back to feed</button></div>}
         {/* Horizontal Category Chips (Only on Feed tab) */}
         {activeTab === 'feed' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 pt-0.5">
@@ -156,23 +179,15 @@ const MainApp: React.FC = () => {
           /* Feed & Polls View */
           <div className="space-y-3 pb-24">
             {/* Sort Sub-bar */}
-            <div className="flex items-center justify-between px-1 text-xs">
+            <div className="flex flex-wrap gap-2 items-center justify-between px-1 text-xs">
               <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setFeedSort('hot')}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                    feedSort === 'hot' ? 'bg-blue-100 text-[#0055a2]' : 'text-slate-500'
-                  }`}
-                >
-                  Trending
-                </button>
                 <button
                   onClick={() => setFeedSort('new')}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
                     feedSort === 'new' ? 'bg-blue-100 text-[#0055a2]' : 'text-slate-500'
                   }`}
                 >
-                  Fresh
+                  Newest
                 </button>
                 <button
                   onClick={() => setFeedSort('top')}
@@ -180,15 +195,11 @@ const MainApp: React.FC = () => {
                     feedSort === 'top' ? 'bg-blue-100 text-[#0055a2]' : 'text-slate-500'
                   }`}
                 >
-                  Top
+                  Most upvoted
                 </button>
               </div>
 
-              {activeTab === 'polls' && (
-                <span className="text-[10px] font-bold text-[#0055a2] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                  All Active Polls
-                </span>
-              )}
+              {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
             </div>
 
             {/* Post Feed List */}
@@ -222,7 +233,6 @@ const MainApp: React.FC = () => {
         activeTab={activeTab}
         onSelectTab={(tab) => {
           setActiveTab(tab);
-          if (tab === 'feed') setActivePhalanxId(null);
         }}
         openCreate={() => openCreatePost('text')}
       />

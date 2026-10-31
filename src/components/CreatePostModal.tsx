@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { PostType } from '../types';
 import {
-  X,
   FileText,
   BarChart2,
   Image as ImageIcon,
@@ -29,14 +28,18 @@ export const CreatePostModal: React.FC = () => {
   const [content, setContent] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>([
-    'Option 1',
-    'Option 2',
+    '',
+    '',
   ]);
+  const [pollDurationDays, setPollDurationDays] = useState(3);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (isCreatePostOpen) {
-      setPostType(initialCreateType);
-      if (activePhalanxId) {
+      const hasDraft = Boolean(title.trim() || content.trim() || mediaUrl.trim() || pollOptions.some(option => option.trim()));
+      if (!hasDraft) setPostType(initialCreateType);
+      if (activePhalanxId && !hasDraft) {
         setSelectedPhalanxId(activePhalanxId);
       }
     }
@@ -63,75 +66,96 @@ export const CreatePostModal: React.FC = () => {
     setPollOptions(pollOptions.filter((_, idx) => idx !== index));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setError('');
 
     if (!title.trim()) {
-      showToast('Title Required', 'Please provide a title.', 'info');
+      setError('Please provide a title.');
       return;
     }
 
     if (postType === 'poll') {
-      const clean = pollOptions.map(o => o.trim()).filter(Boolean);
-      if (clean.length < 2) {
-        showToast('Invalid Poll', 'Provide at least 2 options.', 'info');
+      const clean = pollOptions.map(option => option.trim());
+      if (clean.length < 2 || clean.length > 6 || clean.some(option => !option)) {
+        setError('Provide 2–6 choices and fill in every choice.');
+        return;
+      }
+      if (new Set(clean.map(option => option.toLowerCase())).size !== clean.length) {
+        setError('Each poll choice must be different.');
         return;
       }
     }
 
-    createPost({
-      title: title.trim(),
-      content: content.trim(),
-      type: postType,
-      phalanxId: selectedPhalanxId,
-      mediaUrl: postType === 'image' ? mediaUrl.trim() : undefined,
-      pollOptions: postType === 'poll' ? pollOptions.map(o => o.trim()).filter(Boolean) : undefined,
-    });
-
-    // Reset
-    setTitle('');
-    setContent('');
-    setMediaUrl('');
-    setPollOptions(['Option 1', 'Option 2']);
+    setIsSubmitting(true);
+    try {
+      const saved = await createPost({
+        title: title.trim(),
+        content: content.trim(),
+        type: postType,
+        phalanxId: selectedPhalanxId,
+        mediaUrl: postType === 'image' ? mediaUrl.trim() : undefined,
+        pollOptions: postType === 'poll' ? pollOptions.map(option => option.trim()) : undefined,
+        pollDurationDays: postType === 'poll' ? pollDurationDays : undefined,
+      });
+      if (!saved) {
+        setError('Your post was not published. Your draft is still here; please try again.');
+        return;
+      }
+      setTitle('');
+      setContent('');
+      setMediaUrl('');
+      setPollOptions(['', '']);
+      setPollDurationDays(3);
+      closeCreatePost();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to publish. Your draft has been kept.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const presetImages = [
-    { label: 'Tower Hall', url: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&auto=format&fit=crop&q=80' },
-    { label: 'MLK Library', url: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?w=900&auto=format&fit=crop&q=80' },
-  ];
-
   return (
-    <div className="fixed inset-0 z-50 bg-[#f4f7fb] flex flex-col animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" aria-labelledby="create-post-heading" className="fixed inset-0 z-50 bg-[#f4f7fb] flex flex-col animate-in fade-in duration-150">
       {/* Top Mobile Bar */}
       <header className="sticky top-0 z-10 bg-white/95 backdrop-blur-md border-b border-slate-200 h-14 px-4 flex items-center justify-between">
         <button
           type="button"
+          disabled={isSubmitting}
           onClick={closeCreatePost}
           className="text-xs font-bold text-slate-500 hover:text-slate-800"
         >
           Cancel
         </button>
 
-        <span className="font-spartan font-bold text-sm text-[#0055a2]">
+        <span id="create-post-heading" className="font-spartan font-bold text-sm text-[#0055a2]">
           New SJSU Post
         </span>
 
         <button
-          onClick={handleSubmit}
-          className="px-4 py-1.5 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white font-bold text-xs shadow-xs"
+          type="submit"
+          form="create-post-form"
+          disabled={isSubmitting}
+          className="px-4 py-1.5 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white font-bold text-xs shadow-xs disabled:opacity-50"
         >
-          Publish
+          {isSubmitting ? 'Publishing…' : 'Publish'}
         </button>
       </header>
 
       {/* Form Content */}
-      <div className="flex-1 overflow-y-auto p-4 max-w-md mx-auto w-full space-y-4">
+      <form id="create-post-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+        <fieldset disabled={isSubmitting} className="space-y-4">
+        <p className="text-[11px] text-slate-500">Cancel keeps this draft until you leave or reload the app.</p>
+        {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
         {/* Sub-vibe Picker */}
         <div>
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-[#0055a2] mb-1">
-            Topic
+          <label htmlFor="post-category" className="block text-[11px] font-bold uppercase tracking-wider text-[#0055a2] mb-1">
+            Category
           </label>
           <select
+            id="post-category"
+            required
             value={selectedPhalanxId}
             onChange={(e) => setSelectedPhalanxId(e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0055a2]"
@@ -183,6 +207,8 @@ export const CreatePostModal: React.FC = () => {
         {/* Title input */}
         <input
           type="text"
+          aria-label={postType === 'poll' ? 'Poll question' : 'Post title'}
+          maxLength={160}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={postType === 'poll' ? 'Ask a question for Spartans to vote...' : 'Title of your post...'}
@@ -200,6 +226,9 @@ export const CreatePostModal: React.FC = () => {
               <div key={idx} className="flex items-center gap-2">
                 <input
                   type="text"
+                  required
+                  maxLength={120}
+                  aria-label={`Choice ${idx + 1}`}
                   value={opt}
                   onChange={(e) => handleUpdatePollOption(idx, e.target.value)}
                   placeholder={`Choice ${idx + 1}`}
@@ -208,6 +237,7 @@ export const CreatePostModal: React.FC = () => {
                 {pollOptions.length > 2 && (
                   <button
                     type="button"
+                    aria-label={`Remove choice ${idx + 1}`}
                     onClick={() => handleRemovePollOption(idx)}
                     className="p-1 text-slate-400 hover:text-rose-500"
                   >
@@ -227,6 +257,14 @@ export const CreatePostModal: React.FC = () => {
                 <span>Add Choice</span>
               </button>
             )}
+            <div className="pt-2">
+              <label htmlFor="poll-duration" className="block text-xs font-semibold text-slate-700 mb-1">Voting closes after</label>
+              <select id="poll-duration" value={pollDurationDays} onChange={event => setPollDurationDays(Number(event.target.value))} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs">
+                <option value={1}>1 day</option>
+                <option value={3}>3 days</option>
+                <option value={7}>7 days</option>
+              </select>
+            </div>
           </div>
         )}
 
@@ -235,36 +273,31 @@ export const CreatePostModal: React.FC = () => {
           <div className="space-y-2">
             <input
               type="url"
+              required
+              maxLength={2000}
+              pattern="https?://.+"
+              aria-label="Image URL"
               value={mediaUrl}
               onChange={(e) => setMediaUrl(e.target.value)}
               placeholder="Paste image URL..."
               className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#0055a2]"
             />
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-slate-400">Presets:</span>
-              {presetImages.map((p, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setMediaUrl(p.url)}
-                  className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0055a2] border border-blue-200"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            <p className="text-[11px] text-slate-500">Use an http or https image link. File uploads will be added later.</p>
           </div>
         )}
 
         {/* Body content */}
         <textarea
           rows={5}
+          aria-label="Post details"
+          maxLength={10000}
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder="Details or thoughts..."
           className="w-full p-3.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0055a2] resize-none"
         />
-      </div>
+        </fieldset>
+      </form>
     </div>
   );
 };
