@@ -37,17 +37,32 @@ export interface AppState {
   user: UserProfile;
 }
 
+export interface PublicProfile {
+  displayName: string;
+  avatar: string;
+  joinedAt: string;
+  topics: { id: string; title: string; createdAt: string }[];
+}
+
 export const api = {
   session: () => request<{ user: UserProfile | null }>('/session'),
   state: () => request<AppState>('/state'),
-  login: (username: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { username, password }),
+  login: (email: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { email, password }),
   register: (input: RegisterInput) => request<{ user: UserProfile }>('/auth/register', 'POST', input),
   logout: () => request('/auth/logout', 'POST', {}),
+  closeAccount: () => request('/profile', 'DELETE', { confirm: true }),
+  publicProfile: (username: string) => request<{ profile: PublicProfile }>('/profiles/' + encodeURIComponent(username)),
+  requestVerification: () => request<{ message: string }>('/auth/request-verification', 'POST', {}),
+  forgotPassword: (email: string) => request<{ message: string }>('/auth/forgot-password', 'POST', { email }),
+  verifyEmail: (token: string) => request('/auth/verify-email', 'POST', { token, acceptedRules: true }),
+  resetPassword: (token: string, password: string) => request('/auth/reset-password', 'POST', { token, password }),
   createPost: (input: CreatePostInput) => request<{ post: Post }>('/posts', 'POST', input),
   deletePost: (id: string) => request(`/posts/${encodeURIComponent(id)}`, 'DELETE'),
   votePoll: (id: string, optionId: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/poll-vote`, 'PUT', { optionId }),
   votePost: (id: string, direction: number) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/vote`, 'PUT', { direction }),
   addComment: (id: string, parentId: string | null, content: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/comments`, 'POST', { parentId, content }),
+  editComment: (id: string, commentId: string, content: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, 'PATCH', { content }),
+  deleteComment: (id: string, commentId: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, 'DELETE'),
   voteComment: (id: string, commentId: string, direction: number) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/vote`, 'PUT', { direction }),
   savePost: (id: string, saved: boolean) => request<{ user: UserProfile }>(`/posts/${encodeURIComponent(id)}/saved`, 'PUT', { saved }),
   interests: (categoryIds: string[]) => request<{ user: UserProfile }>('/interests', 'PUT', { categoryIds }),

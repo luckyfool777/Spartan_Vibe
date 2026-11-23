@@ -10,9 +10,12 @@ import { SpartanRankGuideModal } from './components/SpartanRankGuideModal';
 import { ToastContainer } from './components/ToastContainer';
 import { CommunitiesTab } from './components/CommunitiesTab';
 import { ProfileTab } from './components/ProfileTab';
+import { PublicProfileTab } from './components/PublicProfileTab';
 import { LoginPage } from './components/LoginPage';
+import { AccountActionPage, ActivateAccount } from './components/AccountActionPage';
 import { Shield, X } from 'lucide-react';
 import { navigate, NAVIGATION_EVENT, params } from './lib/navigation';
+import { orderFeed } from './lib/feed';
 
 const MainApp: React.FC = () => {
   const {
@@ -28,6 +31,8 @@ const MainApp: React.FC = () => {
     isLoading,
     loadError,
     refresh,
+    user,
+    logout,
   } = useApp();
 
   const readTab = (): MobileTab => {
@@ -36,7 +41,7 @@ const MainApp: React.FC = () => {
   };
   const [activeTab, updateActiveTab] = useState<MobileTab>(readTab);
   const [contentType, setContentType] = useState(() => params().get('type') || 'all');
-  const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null });
+  const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null, profile: null });
   useEffect(() => {
     const sync = () => { updateActiveTab(readTab()); setContentType(params().get('type') || 'all'); };
     window.addEventListener('popstate', sync);
@@ -44,6 +49,10 @@ const MainApp: React.FC = () => {
     return () => { window.removeEventListener('popstate', sync); window.removeEventListener(NAVIGATION_EVENT, sync); };
   }, []);
 
+  const account = params().get('account');
+  if (account === 'verify' || account === 'reset') {
+    return <AccountActionPage action={account} token={params().get('token') || ''} />;
+  }
   if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
 
   // If user is not authenticated, show the phone-optimized Login Page
@@ -56,49 +65,40 @@ const MainApp: React.FC = () => {
       </div>
     );
   }
+  if (user.canParticipate === false) {
+    return <><ActivateAccount onSignOut={logout} /><ToastContainer /></>;
+  }
 
   // Filter posts based on active tab and filters
-  let filteredPosts = (posts || []).filter(post => {
+  const matchingPosts = posts.filter(post => {
     if (!post) return false;
     // If on Polls tab, show only polls
     if (activeTab === 'polls' && post.type !== 'poll') {
       return false;
     }
     if (activeTab === 'feed' && contentType === 'poll' && post.type !== 'poll') return false;
-    if (activeTab === 'feed' && contentType === 'discussion' && post.type === 'poll') return false;
+    if (activeTab === 'feed' && contentType === 'battle' && post.type !== 'battle') return false;
+    if (activeTab === 'feed' && contentType === 'discussion' && (post.type === 'poll' || post.type === 'battle')) return false;
     // Phalanx filter
     if (activePhalanxId && post.phalanxId !== activePhalanxId) {
       return false;
     }
     // Search query filter
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+      const q = searchQuery.trim().toLowerCase();
       const matchTitle = (post.title || '').toLowerCase().includes(q);
       const matchContent = (post.content || '').toLowerCase().includes(q);
-      const matchAuthor = (post.author?.username || '').toLowerCase().includes(q);
+      const matchAuthor = (post.author.displayName || post.author.username).toLowerCase().includes(q);
+      const matchQuestion = post.poll?.question.toLowerCase().includes(q);
       const matchTag = Array.isArray(post.tags) && post.tags.some(t => String(t || '').toLowerCase().includes(q));
-      if (!matchTitle && !matchContent && !matchAuthor && !matchTag) {
+      if (!matchTitle && !matchContent && !matchAuthor && !matchQuestion && !matchTag) {
         return false;
       }
     }
     return true;
   });
 
-  // Sort posts
-  filteredPosts = [...filteredPosts].sort((a, b) => {
-    if (feedSort === 'hot') {
-      if (a.pinned && !b.pinned) return -1;
-      if (!a.pinned && b.pinned) return 1;
-      return ((b.upvotes ?? 0) - (b.downvotes ?? 0)) - ((a.upvotes ?? 0) - (a.downvotes ?? 0));
-    }
-    if (feedSort === 'new') {
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id);
-    }
-    if (feedSort === 'top') {
-      return ((b.upvotes ?? 0) - (b.downvotes ?? 0)) - ((a.upvotes ?? 0) - (a.downvotes ?? 0));
-    }
-    return 0;
-  });
+  const filteredPosts = orderFeed(matchingPosts, feedSort, user.joinedPhalanxes);
 
   const activePhalanx = phalanxes.find(p => p.id === activePhalanxId);
 
@@ -174,13 +174,13 @@ const MainApp: React.FC = () => {
             }}
           />
         ) : activeTab === 'profile' ? (
-          <ProfileTab />
+          params().get('profile') ? <PublicProfileTab key={params().get('profile')} username={params().get('profile')!} /> : <ProfileTab />
         ) : (
           /* Feed & Polls View */
           <div className="space-y-3 pb-24">
             {/* Sort Sub-bar */}
             <div className="flex flex-wrap gap-2 items-center justify-between px-1 text-xs">
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1" aria-label="Feed order">
                 <button
                   onClick={() => setFeedSort('new')}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
@@ -197,10 +197,24 @@ const MainApp: React.FC = () => {
                 >
                   Most upvoted
                 </button>
+                {([
+                  ['hot', 'Popular'],
+                  ['weekly', 'This week'],
+                  ['recommended', 'For you'],
+                ] as const).map(([sort, label]) => <button
+                  key={sort}
+                  type="button"
+                  onClick={() => setFeedSort(sort)}
+                  aria-pressed={feedSort === sort}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${feedSort === sort ? 'bg-blue-100 text-[#0055a2]' : 'text-slate-500'}`}
+                >{label}</button>)}
               </div>
 
-              {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
+              {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option><option value="battle">Battle</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
             </div>
+            {feedSort === 'recommended' && <p className="px-1 text-xs text-slate-600">
+              {user.joinedPhalanxes.length ? 'Topics from your interests, mixed with popular topics.' : 'Showing popular topics. Choose interests in SJSU Hub to personalize this feed.'}
+            </p>}
 
             {/* Post Feed List */}
             {filteredPosts.length > 0 ? (

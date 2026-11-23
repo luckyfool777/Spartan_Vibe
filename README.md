@@ -15,7 +15,7 @@ Open <http://localhost:3000>. This starts the frontend on port 3000 and the API 
 
 On the first API startup, the database is created in `server/.data/spartan-vibe.sqlite`. It survives refreshes and server restarts. This private directory is ignored by Git; do not commit it or delete it to fix display errors. Back up the whole data directory with the API stopped before experimenting with schema changes. Optional `DATA_DIR` is a process environment variable, not a `VITE_*` variable; `.env` files are not loaded automatically.
 
-Create your own account, or use one of the local development fixtures:
+Create your own account with an `@sjsu.edu` email, or use one of the local development fixtures:
 
 | Username | Password |
 | --- | --- |
@@ -24,7 +24,7 @@ Create your own account, or use one of the local development fixtures:
 | jingfu | SpartanDemo2026! |
 | meron | SpartanDemo2026! |
 
-These public sample credentials are for local development only. Sample email addresses use `example.test`. Registration creates application accounts; email ownership is **not yet verified**, and this is not connected to SJSU authentication or student enrollment records. Do not use the local sample configuration as a public deployment.
+The sample accounts can participate immediately in local development. A new account enters a limited session. Request a verification link, then open the newest matching file in `server/.data/outbox/`, follow its `link`, and accept the community rules. Password reset messages use the same folder and require a verified email. The outbox stores test messages locally. Real email delivery requires a separate mail adapter. Email verification represents control of the address. Spartan Vibe accounts are independent of the SJSU identity system.
 
 ## Verify the core flow
 
@@ -39,20 +39,21 @@ The API independently checks accounts, authorship, poll deadlines, option member
 ## Current working scope
 
 - Registration, password login, logout, and cookie-based sessions.
-- Discussion, image-URL, and poll creation; title, category, choices, and deadline validation.
+- Discussion, image-URL, Poll, and two-choice Battle creation. Title and ballot question can differ. Cancel discards the draft.
 - Independent accounts, persistent shared posts, one poll vote per account, vote replacement, closed-poll results.
-- Comments and replies, separate post/comment upvotes, author-only deletion.
+- Top-level comments and one level of replies. Authors can edit and delete their own items. Deleting a top-level comment removes its replies.
 - Account-specific saved posts and explicitly selected category interests.
 - Profile display name, bio, and avatar initial editing.
+- Profiles show join date and published topics. Closing a regular account revokes its sessions and anonymizes its retained posts and comments.
 - Basic report submission saved to the database (report management is a later milestone).
-- Search, separate category/content filters, chronological and upvote sorting, shared post URLs, and URL-based navigation state.
+- Search, separate category/content filters, Popular, This week, For you, newest, and upvote sorting. Topic links and filters use the URL.
 - Loading/error/retry feedback; failed writes retain form inputs.
 
 ## Planned / incomplete
 
-Email verification and password recovery are not connected. Their API endpoints return a clear `503 EMAIL_NOT_CONFIGURED`, without claiming that any email was sent. Next work includes a mail adapter with a local outbox, token verification/reset, author editing, image file storage, report management, and onboarding.
+Next work includes guest read-only browsing, staff report management, author post editing, file uploads, and a production mail adapter.
 
-Ratings require a fixed object directory and a confirmed creation-permission/scale rule. Overall/weekly participation rankings and interest recommendation mixing remain separate work: the API prepares distinct-participant counts, but the current UI's **Most upvoted** control is explicitly an upvote sort, not the project's final popularity algorithm. A weekly ranking must consider all posts' activity in the last seven days, not only posts created this week. See the rule questions in the requirements tracker.
+Ratings use the FR’s 1–5 scale and need a fixed object directory and creation rules. Today, **Popular** and **This week** count distinct voting and commenting accounts. Weekly ordering uses participation in the past seven days regardless of publication date, with newer topics first on ties. **For you** alternates interests (weekly order) and overall popularity, and skips repeated topics. Rating participation will be added with the Rating module.
 
 ## Commands
 
@@ -75,7 +76,8 @@ For separate terminals, use `npm run dev:api` and `npm run dev:ui`. The separate
 - `src/lib/`: URL navigation and display formatting.
 - `server/`: HTTP API, input/permission rules, authentication, schema, seed fixtures.
 - `tests/`: meaningful API and browser integration checks.
-- [Project plan](docs/PROJECT_PLAN.md): work packages, subtasks, dependencies, acceptance, and suggested team ownership.
+- [Project plan](docs/PROJECT_PLAN.md): work packages, subtasks, dependencies, and previous acceptance results.
+- [Implementation backlog](docs/IMPLEMENTATION_BACKLOG.md): current ordered checklist based on the course requirements.
 - [Requirements tracker](docs/REQUIREMENTS_STATUS.md): implemented scope, remaining scope, and draft rules to reconcile with the latest FR/US.
 - [Architecture](docs/ARCHITECTURE.md): data model, API, and rationale.
 - `presentation/`: the previous UI presentation snapshot and scripts; these are not automatically updated with every application change.

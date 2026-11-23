@@ -15,6 +15,7 @@ import {
 import { PollWidget } from './PollWidget';
 import { UserAvatar } from './UserAvatar';
 import { relativeTime } from '../lib/format';
+import { navigate } from '../lib/navigation';
 
 interface PostCardProps {
   post: Post;
@@ -37,8 +38,8 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
   const [details, setDetails] = useState('');
   const [reportPending, setReportPending] = useState(false);
 
-  const authorName = post?.author?.username || 'Spartan';
-  const isAuthor = authorName.toLowerCase() === (user?.username || '').toLowerCase();
+  const authorName = post.author.displayName || post.author.username || 'Spartan';
+  const isAuthor = post.author.username === user.username;
   const isSaved = (user?.savedPostIds || []).includes(post?.id);
   const totalGlory = (post?.upvotes ?? 0) - (post?.downvotes ?? 0);
 
@@ -88,9 +89,11 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
                   {post?.phalanxName || 's/SJSU_Campus'}
                 </button>
                 <span className="text-slate-300">•</span>
-                <span className="text-slate-700 font-bold truncate text-[11px] capitalize">
-                  {authorName}
-                </span>
+                {post.author.username.startsWith('deleted-') ? <span className="text-[11px] text-slate-500">Deleted user</span> :
+                  <button type="button" className="text-slate-700 font-bold truncate text-[11px] hover:underline" onClick={event => {
+                    event.stopPropagation();
+                    navigate({ tab: 'profile', profile: isAuthor ? null : post.author.username, post: null });
+                  }}>{authorName}</button>}
               </div>
               <span className="text-[10px] text-slate-400">{relativeTime(post.createdAt)}</span>
             </div>
@@ -129,6 +132,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         )}
 
         {/* Post Title */}
+        <p className="mb-1 text-[11px] text-slate-600">
+          {post.type === 'battle' ? 'Battle' : post.type === 'poll' ? 'Poll' : 'Discussion'}
+          {' · '}{post.participantCount ?? 0} participants
+        </p>
         <h2
           className={`font-bold text-slate-900 mb-1.5 leading-snug break-words [overflow-wrap:anywhere] ${
             isDetailed ? 'text-lg font-spartan' : 'text-sm sm:text-base'
@@ -163,8 +170,8 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         )}
 
         {/* Poll Component */}
-        {post.type === 'poll' && post.poll && (
-          <PollWidget postId={post.id} poll={post.poll} compact={false} />
+        {post.poll && (
+          <PollWidget postId={post.id} poll={post.poll} battle={post.type === 'battle'} />
         )}
 
         {/* Media / Image */}

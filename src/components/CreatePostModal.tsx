@@ -25,6 +25,7 @@ export const CreatePostModal: React.FC = () => {
     activePhalanxId || phalanxes[0]?.id || 'sjsu_campus'
   );
   const [title, setTitle] = useState('');
+  const [pollQuestion, setPollQuestion] = useState('');
   const [content, setContent] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
   const [pollOptions, setPollOptions] = useState<string[]>([
@@ -34,18 +35,28 @@ export const CreatePostModal: React.FC = () => {
   const [pollDurationDays, setPollDurationDays] = useState(3);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const isBattle = postType === 'battle';
+  const isBallot = postType === 'poll' || isBattle;
 
   useEffect(() => {
     if (isCreatePostOpen) {
-      const hasDraft = Boolean(title.trim() || content.trim() || mediaUrl.trim() || pollOptions.some(option => option.trim()));
-      if (!hasDraft) setPostType(initialCreateType);
-      if (activePhalanxId && !hasDraft) {
-        setSelectedPhalanxId(activePhalanxId);
-      }
+      setPostType(initialCreateType);
+      setSelectedPhalanxId(activePhalanxId || phalanxes[0]?.id || 'sjsu_campus');
     }
-  }, [isCreatePostOpen, initialCreateType, activePhalanxId]);
+  }, [isCreatePostOpen, initialCreateType]);
 
   if (!isCreatePostOpen) return null;
+
+  const discardForm = () => {
+    setTitle('');
+    setPollQuestion('');
+    setContent('');
+    setMediaUrl('');
+    setPollOptions(['', '']);
+    setPollDurationDays(3);
+    setError('');
+    closeCreatePost();
+  };
 
   const handleAddPollOption = () => {
     if (pollOptions.length >= 6) {
@@ -76,14 +87,22 @@ export const CreatePostModal: React.FC = () => {
       return;
     }
 
-    if (postType === 'poll') {
+    if (postType === 'text' && !content.trim()) {
+      setError('Please provide a description for your discussion.');
+      return;
+    }
+    if (isBallot) {
+      if (!pollQuestion.trim()) {
+        setError('Please provide a question.');
+        return;
+      }
       const clean = pollOptions.map(option => option.trim());
-      if (clean.length < 2 || clean.length > 6 || clean.some(option => !option)) {
-        setError('Provide 2–6 choices and fill in every choice.');
+      if (clean.length < 2 || clean.length > (isBattle ? 2 : 6) || clean.some(option => !option)) {
+        setError(isBattle ? 'Provide two choices.' : 'Provide 2–6 choices and fill in every choice.');
         return;
       }
       if (new Set(clean.map(option => option.toLowerCase())).size !== clean.length) {
-        setError('Each poll choice must be different.');
+        setError('Each choice must be different.');
         return;
       }
     }
@@ -96,19 +115,15 @@ export const CreatePostModal: React.FC = () => {
         type: postType,
         phalanxId: selectedPhalanxId,
         mediaUrl: postType === 'image' ? mediaUrl.trim() : undefined,
-        pollOptions: postType === 'poll' ? pollOptions.map(option => option.trim()) : undefined,
-        pollDurationDays: postType === 'poll' ? pollDurationDays : undefined,
+        pollQuestion: isBallot ? pollQuestion.trim() : undefined,
+        pollOptions: isBallot ? pollOptions.map(option => option.trim()) : undefined,
+        pollDurationDays: isBallot ? pollDurationDays : undefined,
       });
       if (!saved) {
         setError('Your post was not published. Your draft is still here; please try again.');
         return;
       }
-      setTitle('');
-      setContent('');
-      setMediaUrl('');
-      setPollOptions(['', '']);
-      setPollDurationDays(3);
-      closeCreatePost();
+      discardForm();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to publish. Your draft has been kept.');
     } finally {
@@ -123,7 +138,7 @@ export const CreatePostModal: React.FC = () => {
         <button
           type="button"
           disabled={isSubmitting}
-          onClick={closeCreatePost}
+          onClick={discardForm}
           className="text-xs font-bold text-slate-500 hover:text-slate-800"
         >
           Cancel
@@ -146,7 +161,6 @@ export const CreatePostModal: React.FC = () => {
       {/* Form Content */}
       <form id="create-post-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
         <fieldset disabled={isSubmitting} className="space-y-4">
-        <p className="text-[11px] text-slate-500">Cancel keeps this draft until you leave or reload the app.</p>
         {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
         {/* Sub-vibe Picker */}
         <div>
@@ -192,6 +206,12 @@ export const CreatePostModal: React.FC = () => {
             <span>Poll</span>
           </button>
 
+          <button type="button" onClick={() => {
+            setPollOptions(options => options.slice(0, 2));
+            setPostType('battle');
+          }} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${isBattle ? 'bg-white text-[#0055a2] shadow-xs' : 'text-slate-600'}`}>
+            Battle
+          </button>
           <button
             type="button"
             onClick={() => setPostType('image')}
@@ -207,20 +227,31 @@ export const CreatePostModal: React.FC = () => {
         {/* Title input */}
         <input
           type="text"
-          aria-label={postType === 'poll' ? 'Poll question' : 'Post title'}
+          aria-label="Post title"
           maxLength={160}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={postType === 'poll' ? 'Ask a question for Spartans to vote...' : 'Title of your post...'}
+          placeholder="Title of your post..."
           className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0055a2]"
           required
         />
 
         {/* Poll Options */}
-        {postType === 'poll' && (
+        {isBallot && (
           <div className="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              {isBattle ? 'Battle question' : 'Poll question'}
+              <input
+                type="text"
+                required
+                maxLength={160}
+                value={pollQuestion}
+                onChange={event => setPollQuestion(event.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+            </label>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#0055a2]">
-              Poll Choices (2 - 6)
+              {isBattle ? 'Battle choices (2)' : 'Poll choices (2–6)'}
             </span>
             {pollOptions.map((opt, idx) => (
               <div key={idx} className="flex items-center gap-2">
@@ -247,7 +278,7 @@ export const CreatePostModal: React.FC = () => {
               </div>
             ))}
 
-            {pollOptions.length < 6 && (
+            {!isBattle && pollOptions.length < 6 && (
               <button
                 type="button"
                 onClick={handleAddPollOption}
@@ -289,6 +320,7 @@ export const CreatePostModal: React.FC = () => {
         {/* Body content */}
         <textarea
           rows={5}
+          required={postType === 'text'}
           aria-label="Post details"
           maxLength={10000}
           value={content}

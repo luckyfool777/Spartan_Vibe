@@ -16,8 +16,9 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 
 | 数据 | 表 | 关键约束 |
 | --- | --- | --- |
-| 应用账号 | `users` | 用户名、邮箱唯一；密码只保存 scrypt hash；邮箱默认未验证 |
+| 应用账号 | `users` | 邮箱唯一，密码保存 scrypt hash，验证邮箱并接受规则后激活，注销时匿名保留公开内容 |
 | 登录会话 | `sessions` | 数据库存 token hash；浏览器使用 HttpOnly / SameSite cookie |
+| 邮箱操作 | `account_tokens`、`account_mail_requests` | 只存 token hash，限时单次消费，重设密码撤销旧会话 |
 | 分区与主动兴趣 | `categories`、`interests` | 每个账号对每个分区一条兴趣记录 |
 | 帖子 | `posts` | 服务端从会话决定作者；Category 与 Type 独立；UTC 时间 |
 | Poll 选项 | `poll_options` | 选项绑定帖子、固定显示顺序 |
@@ -59,15 +60,15 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 | PATCH | `/api/profile` | 更新当前账号显示名称、简介和头像字符 |
 | POST | `/api/posts/:id/reports` | 保存举报 |
 
-成功返回结构化 JSON；失败返回 `{ error, code? }` 并使用对应 HTTP 状态。未登录 401、越权 403、不存在 404、关闭投票/冲突 409。邮箱相关接口目前返回 503，等待邮件适配器，不假装发送成功。
+成功返回结构化 JSON。失败返回 `{ error, code? }`。未登录 401、越权或尚未激活 403、不存在 404、关闭投票或冲突 409。邮件模块默认把链接写入私有 outbox，验证和重置使用 POST 消费链接。
 
 ## 当前规则边界
 
 - 新帖默认三天截止，可选一、三、七天，是本批可运行的暂定范围；不冒充最终 FR。
 - `participantCount` / `weeklyParticipantCount` 是供后续排名使用的基础值。按 Poll / Comment 参与账号去重，改票视为有效新参与、相同选项重发不视为新参与；尚无 Rating 参与。
-- 周计数依据滚动七天的最近参与时间，不过滤帖子创建时间。最终平分、删除后统计和推荐混排仍待核对。
-- UI 当前仅提供 Newest / Most upvoted；不将它们标成已经完成的最终热度榜。
+- 周榜按最近七天不同参与者计数，同分按发布时间倒序。删除评论后从保留评论重新汇总参与时间。
+- Newest、Most upvoted、Popular、This week 和 For you 共用同一组主题数据。For you 以兴趣分区的周榜和全站热榜交替去重。
 - 图片目前仍为用户提供的 http(s) URL；上传和头像文件存储后续实现。
 - 当前全量读取适合小型课程项目数据，规模扩大后再分页和减少聚合查询。
-- 账号未接 SMTP、学校官方 API 或学籍验证。注册邮箱目前不强制学校域名，保留规则待核对。
+- 注册要求 `@sjsu.edu`，应用验证邮箱控制权。正式邮件发送待配置。
 - Cookie 当前用于本地 HTTP；上线前须结合正式域名、HTTPS、Secure cookie、邮件、样例账号禁用及运维配置处理。本批没有部署。

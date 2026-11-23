@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server/app.mjs';
@@ -70,12 +70,15 @@ test('persistent multi-user campus API', async t => {
     await t.test('create poll, trust server author/counts, and validate choices', async () => {
       const payload = {
         title: 'Which spot should our study group try?', content: 'Between classes on Tuesday.', type: 'poll',
+        pollQuestion: 'Where should we meet next Tuesday?',
         phalanxId: 'sjsu_academics', pollOptions: ['MLK Library', 'Student Union'], pollDurationDays: 1,
         author: { username: 'hoang' }, upvotes: 999, poll: { totalVotes: 999 },
       };
       const result = await alice.request('/api/posts', 'POST', payload);
       assert.equal(result.status, 201);
       poll = result.data.post;
+      assert.equal(poll.title, payload.title);
+      assert.equal(poll.poll.question, payload.pollQuestion);
       assert.equal(poll.author.username, 'skye');
       assert.equal(poll.upvotes, 0);
       assert.equal(poll.poll.totalVotes, 0);
@@ -84,6 +87,8 @@ test('persistent multi-user campus API', async t => {
       assert.equal((await bob.request('/api/posts/' + poll.id)).data.post.id, poll.id);
       assert.equal((await alice.request('/api/posts', 'POST', { ...payload, pollOptions: ['Library', ' library '] })).status, 400);
       assert.equal((await alice.request('/api/posts', 'POST', { ...payload, pollOptions: ['Only one'] })).status, 400);
+      assert.equal((await alice.request('/api/posts', 'POST', { ...payload, pollQuestion: ' ' })).status, 400);
+      assert.equal((await alice.request('/api/posts', 'POST', { ...payload, type: 'text', content: ' ' })).status, 400);
       assert.equal((await alice.request('/api/posts', 'POST', { ...payload, pollDurationDays: 999 })).status, 400);
       assert.equal((await alice.request('/api/posts', 'POST', { ...payload, phalanxId: 'fake' })).status, 400);
       const result2 = await alice.request('/api/posts', 'POST', { ...payload, title: 'Another poll' });
@@ -167,21 +172,62 @@ test('persistent multi-user campus API', async t => {
 
     await t.test('registration hashes passwords, enforces uniqueness, and never claims verified school identity', async () => {
       const student = createClient();
-      const payload = { username: 'new_student', displayName: 'New Student', email: 'student@example.com', password: 'a-real-password' };
+      const payload = { username: 'new_student', displayName: 'New Student', email: 'student@sjsu.edu', password: 'a-real-password' };
       const result = await student.request('/api/auth/register', 'POST', payload);
       assert.equal(result.status, 201);
       assert.equal(result.data.user.emailVerified, false);
+      assert.equal(result.data.user.canParticipate, false);
+      assert.equal((await student.request('/api/state')).status, 403);
       assert.ok(!JSON.stringify(result.data).includes('password'));
       const row = app.db.prepare('SELECT password_hash FROM users WHERE username = ?').get('new_student');
       assert.notEqual(row.password_hash, payload.password);
       assert.match(row.password_hash, /^[a-f0-9]{32}:[a-f0-9]{128}$/);
       assert.equal((await anonymous.request('/api/auth/register', 'POST', payload)).status, 409);
       assert.equal((await anonymous.request('/api/auth/register', 'POST', { ...payload, username: 'bad!', email: 'new@example.com' })).status, 400);
-      assert.equal((await anonymous.request('/api/auth/register', 'POST', { ...payload, username: 'another', email: 'new@example.com', password: 'short' })).status, 400);
+      assert.equal((await anonymous.request('/api/auth/register', 'POST', { ...payload, username: 'another', email: 'new@sjsu.edu', password: 'short' })).status, 400);
+      assert.equal((await anonymous.request('/api/auth/register', 'POST', { ...payload, username: 'another', email: 'new@example.com' })).status, 400);
+      assert.equal((await anonymous.request('/api/auth/register', 'POST', { ...payload, username: 'another', email: 'new@sjsu.edu', displayName: 'A' })).status, 400);
+
+      const outbox = join(dataDir, 'outbox');
+      async function readToken(purpose) {
+        const messages = await Promise.all((await readdir(outbox)).map(async name => JSON.parse(await readFile(join(outbox, name), 'utf8'))));
+        return new URL(messages.find(message => message.purpose === purpose).link).searchParams.get('token');
+      }
+      const verifyRequest = await student.request('/api/auth/request-verification', 'POST', {});
+      assert.equal(verifyRequest.status, 200);
+      const verifyToken = await readToken('verify');
+      assert.ok(verifyToken);
+      assert.ok(!JSON.stringify(verifyRequest.data).includes(verifyToken));
+      assert.equal((await student.request('/api/auth/verify-email', 'POST', { token: verifyToken })).status, 400);
+      assert.equal((await student.request('/api/auth/verify-email', 'POST', { token: verifyToken, acceptedRules: true })).status, 200);
+      assert.equal((await student.request('/api/auth/verify-email', 'POST', { token: verifyToken, acceptedRules: true })).status, 400);
+      assert.equal((await student.request('/api/state')).data.user.emailVerified, true);
       assert.equal((await student.request('/api/auth/logout', 'POST', {})).status, 200);
       assert.equal((await student.request('/api/state')).status, 401);
-      assert.equal((await student.login('new_student', payload.password)).status, 200);
-      assert.equal((await student.request('/api/auth/forgot-password', 'POST', { email: payload.email })).status, 503);
+      assert.equal((await student.login(payload.email, payload.password)).status, 200);
+      const unknown = await anonymous.request('/api/auth/forgot-password', 'POST', { email: 'nobody@sjsu.edu' });
+      const known = await student.request('/api/auth/forgot-password', 'POST', { email: payload.email });
+      assert.deepEqual(known.data, unknown.data);
+      assert.equal(known.status, 200);
+      const resetToken = await readToken('reset');
+      const nextPassword = 'my-replacement-password';
+      const resets = await Promise.all(Array.from({ length: 2 }, () => anonymous.request('/api/auth/reset-password', 'POST', { token: resetToken, password: nextPassword })));
+      assert.deepEqual(resets.map(response => response.status).sort(), [200, 400]);
+      assert.equal((await student.request('/api/state')).status, 401);
+      assert.equal((await student.login(payload.email, payload.password)).status, 401);
+      assert.equal((await student.login(payload.email, nextPassword)).status, 200);
+      const created = await student.request('/api/posts', 'POST', { title: 'Keep this topic', content: 'Campus lunch', phalanxId: 'sjsu_campus', type: 'text' });
+      assert.equal(created.status, 201);
+      const topic = created.data.post.id;
+      const publicProfile = await alice.request('/api/profiles/new_student');
+      assert.deepEqual(Object.keys(publicProfile.data.profile).sort(), ['avatar', 'displayName', 'joinedAt', 'topics']);
+      assert.equal(publicProfile.data.profile.topics[0].id, topic);
+      assert.equal((await student.request('/api/profile', 'DELETE', { confirm: false })).status, 400);
+      assert.equal((await student.request('/api/profile', 'DELETE', { confirm: true })).status, 200);
+      assert.equal((await student.request('/api/state')).status, 401);
+      assert.equal((await student.login(payload.email, nextPassword)).status, 401);
+      assert.equal((await alice.request('/api/profiles/new_student')).status, 404);
+      assert.equal((await alice.request('/api/posts/' + topic)).data.post.author.displayName, 'Deleted user');
     });
 
     await t.test('database and sessions survive restarting the service', async () => {
@@ -215,6 +261,50 @@ test('persistent multi-user campus API', async t => {
       assert.equal(commented.participantCount, 2);
       assert.equal(commented.weeklyParticipantCount, 1);
       assert.ok(Date.parse(commented.createdAt) < timestamp - 7 * 86400000);
+    });
+
+    await t.test('only authors edit or delete comments, and replies have one level', async () => {
+      assert.equal((await bob.login('hoang')).status, 200);
+      const root = `/api/posts/${secondPoll.id}/comments`;
+      const added = await alice.request(root, 'POST', { content: 'Top comment' });
+      const parent = added.data.post.comments[0].id;
+      const replied = await bob.request(root, 'POST', { content: 'Reply', parentId: parent });
+      const reply = replied.data.post.comments[0].replies[0].id;
+      assert.equal((await bob.request(root, 'POST', { content: 'Nested reply', parentId: reply })).status, 400);
+      const parentUrl = `${root}/${parent}`;
+      const replyUrl = `${root}/${reply}`;
+      assert.equal((await bob.request(parentUrl, 'PATCH', { content: 'Not my comment' })).status, 403);
+      assert.equal((await bob.request(parentUrl, 'DELETE')).status, 403);
+      assert.equal((await alice.request(parentUrl, 'PATCH', { content: ' ' })).status, 400);
+      assert.equal((await alice.request(parentUrl, 'PATCH', { content: '  Updated top comment  ' })).data.post.comments[0].content, 'Updated top comment');
+      assert.equal((await bob.request(replyUrl, 'PATCH', { content: 'Updated reply' })).data.post.comments[0].replies[0].content, 'Updated reply');
+      const removedReply = await bob.request(replyUrl, 'DELETE');
+      assert.equal(removedReply.data.post.commentCount, 1);
+      assert.equal(removedReply.data.post.participantCount, 1);
+      assert.equal(removedReply.data.post.comments[0].id, parent);
+      assert.equal((await bob.request(root, 'POST', { content: 'Another reply', parentId: parent })).status, 201);
+      const removedThread = await alice.request(parentUrl, 'DELETE');
+      assert.equal(removedThread.data.post.commentCount, 0);
+      assert.equal(removedThread.data.post.participantCount, 0);
+    });
+
+    await t.test('battle requires two distinct choices and replaces the current vote', async () => {
+      const input = { title: 'Battle of study snacks', pollQuestion: 'What should we bring?', content: '', phalanxId: 'sjsu_campus', type: 'battle' };
+      for (const pollOptions of [['Tea'], ['Tea', ' tea '], ['Tea', 'Coffee', 'Water']]) {
+        assert.equal((await alice.request('/api/posts', 'POST', { ...input, pollOptions })).status, 400);
+      }
+      const created = await alice.request('/api/posts', 'POST', { ...input, pollOptions: ['Tea', 'Coffee'] });
+      assert.equal(created.status, 201);
+      const battle = created.data.post;
+      assert.equal(battle.type, 'battle');
+      assert.equal(battle.poll.options.length, 2);
+      const endpoint = `/api/posts/${battle.id}/poll-vote`;
+      assert.equal((await anonymous.request(endpoint, 'PUT', { optionId: battle.poll.options[0].id })).status, 401);
+      const firstVote = await bob.request(endpoint, 'PUT', { optionId: battle.poll.options[0].id });
+      assert.equal(firstVote.data.post.poll.totalVotes, 1);
+      const replacement = await bob.request(endpoint, 'PUT', { optionId: battle.poll.options[1].id });
+      assert.deepEqual(replacement.data.post.poll.options.map(option => option.votes), [0, 1]);
+      assert.equal(replacement.data.post.type, 'battle');
     });
 
     await t.test('delete enforces author ownership and removes dependent rows', async () => {

@@ -7,9 +7,10 @@ interface PollWidgetProps {
   postId: string;
   poll: Poll;
   compact?: boolean;
+  battle?: boolean;
 }
 
-export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = false }) => {
+export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = false, battle = false }) => {
   const { votePoll, user } = useApp();
   const radioGroupId = useId();
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(
@@ -68,7 +69,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
       <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-blue-100/80">
         <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0055a2]">
           <BarChart3 className="w-4 h-4 text-[#0055a2]" />
-          <span>Spartan Ballot</span>
+          <span>{battle ? 'Battle' : 'Spartan Ballot'}</span>
         </div>
         <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
           <Clock className="w-3.5 h-3.5 text-[#e5a823]" />

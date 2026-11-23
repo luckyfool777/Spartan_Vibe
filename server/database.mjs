@@ -18,12 +18,26 @@ export function openDatabase(dataDir) {
       avatar TEXT NOT NULL,
       bio TEXT NOT NULL DEFAULT '',
       email_verified INTEGER NOT NULL DEFAULT 0 CHECK(email_verified IN (0, 1)),
+      rules_accepted_at TEXT,
+      deleted_at TEXT,
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS account_tokens (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL CHECK(purpose IN ('verify', 'reset')),
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      UNIQUE(user_id, purpose)
+    );
+    CREATE TABLE IF NOT EXISTS account_mail_requests (
+      request_key TEXT PRIMARY KEY,
+      requested_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS categories (
       id TEXT PRIMARY KEY,
@@ -48,6 +62,8 @@ export function openDatabase(dataDir) {
       link_url TEXT,
       created_at TEXT NOT NULL,
       expires_at TEXT,
+      poll_question TEXT,
+      ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle')),
       is_closed INTEGER NOT NULL DEFAULT 0 CHECK(is_closed IN (0, 1))
     );
     CREATE TABLE IF NOT EXISTS poll_options (
@@ -114,8 +130,34 @@ export function openDatabase(dataDir) {
     CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at);
     CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id);
     CREATE INDEX IF NOT EXISTS idx_participation_post_date ON participation(post_id, last_at);
-    PRAGMA user_version = 1;
+    CREATE INDEX IF NOT EXISTS idx_account_tokens_expiry ON account_tokens(expires_at);
   `);
+  const postColumns = db.prepare('PRAGMA table_info(posts)').all().map(column => column.name);
+  if (!postColumns.includes('poll_question')) {
+    db.exec('ALTER TABLE posts ADD COLUMN poll_question TEXT');
+  }
+  if (!postColumns.includes('ballot_kind')) {
+    db.exec("ALTER TABLE posts ADD COLUMN ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle'))");
+  }
+  if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'rules_accepted_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN rules_accepted_at TEXT');
+  }
+  if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'deleted_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
+  }
+  if (db.prepare('PRAGMA user_version').get().user_version < 3) {
+    transaction(db, () => db.exec(`
+      WITH RECURSIVE threads(id, root_id, depth) AS (
+        SELECT id, id, 0 FROM comments WHERE parent_id IS NULL
+        UNION ALL
+        SELECT child.id, threads.root_id, threads.depth + 1
+        FROM comments child JOIN threads ON child.parent_id = threads.id AND threads.depth < 5
+      )
+      UPDATE comments SET parent_id = threads.root_id
+      FROM threads WHERE comments.id = threads.id AND threads.depth > 1;
+      PRAGMA user_version = 3;
+    `));
+  }
   return db;
 }
 

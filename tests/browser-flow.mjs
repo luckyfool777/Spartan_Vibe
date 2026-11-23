@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect as playwrightExpect } from '@playwright/test';
@@ -30,12 +30,23 @@ function launchOptions() {
 }
 
 async function register(page, username, name) {
+  const originalUrl = new URL(page.url());
+  const email = username + '@sjsu.edu';
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Username', { exact: true }).fill(username);
   await page.getByLabel('Display name', { exact: true }).fill(name);
-  await page.getByLabel('Email', { exact: true }).fill(`${username}@example.test`);
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill('BrowserTest2026!');
   await page.getByRole('button', { name: 'Create Account', exact: true }).click();
+  await page.getByRole('button', { name: 'Request verification link', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('private local outbox');
+  const outbox = join(dataDir, 'outbox');
+  const mail = await Promise.all((await readdir(outbox)).map(async file => JSON.parse(await readFile(join(outbox, file), 'utf8'))));
+  const link = new URL(mail.find(item => item.to === email && item.purpose === 'verify').link);
+  await page.goto(link.pathname + link.search);
+  await page.getByRole('checkbox', { name: 'I accept the community rules.' }).check();
+  await page.getByRole('button', { name: 'Verify and activate', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('your account is active');
+  await page.goto(originalUrl.pathname + originalUrl.search);
   await expect(page.getByRole('button', { name: 'Create Post', exact: true }).first()).toBeVisible();
 }
 
@@ -90,9 +101,15 @@ try {
   // Publish first fails once at the network boundary. The UI must keep the draft.
   await a.getByRole('button', { name: 'Create Post', exact: true }).click();
   let create = a.getByRole('dialog', { name: 'New SJSU Post' });
+  await create.getByLabel('Post title', { exact: true }).fill('Discard this draft');
+  await create.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await a.getByRole('button', { name: 'Create Post', exact: true }).click();
+  await expect(create.getByLabel('Post title', { exact: true })).toHaveValue('');
   await create.getByRole('button', { name: 'Poll', exact: true }).click();
   const title = `Where should our team meet? ${suffix}`;
-  await create.getByLabel('Poll question', { exact: true }).fill(title);
+  const pollQuestion = 'Which location is best for our next meeting?';
+  await create.getByLabel('Post title', { exact: true }).fill(title);
+  await create.getByLabel('Poll question', { exact: true }).fill(pollQuestion);
   await create.getByLabel('Category', { exact: true }).selectOption('sjsu_parking');
   await create.getByLabel('Choice 1', { exact: true }).fill('MLK Library');
   await create.getByLabel('Choice 2', { exact: true }).fill('Student Union');
@@ -100,7 +117,8 @@ try {
   await a.route('**/api/posts', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary test outage.' }) }), { times: 1 });
   await create.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(create.getByRole('alert')).toContainText('not published');
-  await expect(create.getByLabel('Poll question', { exact: true })).toHaveValue(title);
+  await expect(create.getByLabel('Post title', { exact: true })).toHaveValue(title);
+  await expect(create.getByLabel('Poll question', { exact: true })).toHaveValue(pollQuestion);
   assert.equal((await state(a)).posts.some(post => post.title === title), false, 'A failed publish must not invent a saved post');
   await noHorizontalOverflow(a, 'Mobile create poll');
 
@@ -108,6 +126,7 @@ try {
   await expect(create).toHaveCount(0);
   let detailA = a.getByRole('dialog', { name: 'Post details' });
   await expect(detailA.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
+  await expect(detailA.getByRole('heading', { name: pollQuestion, exact: true })).toBeVisible();
   const id = new URL(a.url()).searchParams.get('post');
   assert.ok(id, 'Publishing opens the newly saved post');
   await detailA.getByRole('button', { name: 'Save', exact: true }).click();
@@ -149,6 +168,10 @@ try {
   await detailB.getByRole('button', { name: 'Send comment', exact: true }).click();
   await expect(detailB.getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
   await expect(detailB.getByLabel('Add a comment', { exact: true })).toHaveValue('');
+  await detailB.getByRole('button', { name: 'Edit', exact: true }).click();
+  await detailB.getByLabel('Edit comment', { exact: true }).fill('Student Union works for me after class.');
+  await detailB.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await expect(detailB.getByLabel('Edit comment', { exact: true })).toHaveCount(0);
   await noHorizontalOverflow(b, 'Desktop post details');
   await mkdir('test-results', { recursive: true });
   await expect(b.getByText('Comment added', { exact: true })).toHaveCount(0);
@@ -158,6 +181,7 @@ try {
   await a.reload();
   detailA = a.getByRole('dialog', { name: 'Post details' });
   await expect(detailA.getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
+  await expect(detailA.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
   const snapshotA = await state(a);
   const creatorPost = snapshotA.posts.find(post => post.id === id);
   assert.equal(creatorPost.poll.totalVotes, 1);
@@ -183,6 +207,36 @@ try {
   await a.getByRole('button', { name: 'Close post details', exact: true }).click();
   assert.equal(a.url(), filteredURL, 'Closing detail returns to the same feed filters');
   await noHorizontalOverflow(a, 'Mobile filtered feed');
+
+  await b.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await b.getByRole('button', { name: 'Profile', exact: true }).click();
+  await b.getByRole('button', { name: 'Close account', exact: true }).click();
+  await expect(b.getByRole('button', { name: 'Confirm account closure' })).toBeVisible();
+  await b.getByRole('button', { name: 'Confirm account closure' }).click();
+  await expect(b.getByRole('heading', { name: 'Spartan ID Pass' })).toBeVisible();
+  await a.reload();
+  await a.getByRole('heading', { name: title, exact: true, level: 2 }).click();
+  await expect(a.getByRole('dialog').getByText('Deleted user', { exact: true })).toBeVisible();
+  await expect(a.getByRole('dialog').getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
+
+  await a.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await a.getByRole('button', { name: 'Create Post', exact: true }).click();
+  await create.getByRole('button', { name: 'Battle', exact: true }).click();
+  await create.getByLabel('Post title', { exact: true }).fill('Study break battle');
+  await create.getByLabel('Battle question', { exact: true }).fill('Which spot should host our break?');
+  await create.getByLabel('Choice 1', { exact: true }).fill('Tower Lawn');
+  await create.getByLabel('Choice 2', { exact: true }).fill('Student Union');
+  await expect(create.getByRole('button', { name: 'Add Choice' })).toHaveCount(0);
+  await create.getByRole('button', { name: 'Publish', exact: true }).click();
+  const battleDetail = a.getByRole('dialog', { name: 'Post details' });
+  await expect(battleDetail.getByText('Battle', { exact: true })).toBeVisible();
+  await battleDetail.getByRole('radio', { name: 'Tower Lawn', exact: true }).check();
+  await battleDetail.getByRole('button', { name: 'Cast Vote', exact: true }).click();
+  await expect(battleDetail.getByText('Ballot Cast', { exact: true })).toBeVisible();
+  await battleDetail.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await a.getByRole('combobox', { name: 'Content type' }).selectOption('battle');
+  await expect(a.getByRole('heading', { name: 'Study break battle', exact: true })).toBeVisible();
+  await expect(a.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
 
   assert.deepEqual(errors, [], 'No browser JavaScript errors');
   console.log('Browser flow passed: registration, persisted poll, isolated accounts, vote changes, comments, failed draft, failed refresh recovery, share link, filters, mobile/desktop layouts.');

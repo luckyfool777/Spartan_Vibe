@@ -1,4 +1,4 @@
-export type PostType = 'text' | 'poll' | 'image' | 'link';
+export type PostType = 'text' | 'poll' | 'battle' | 'image' | 'link';
 
 export interface PollOption {
   id: string;
@@ -30,6 +30,7 @@ export interface Comment {
   parentId?: string | null;
   author: {
     username: string;
+    displayName?: string;
     avatar: string;
     rank: string;
     flair?: string;
@@ -48,6 +49,7 @@ export interface Post {
   phalanxName: string;
   author: {
     username: string;
+    displayName?: string;
     avatar: string;
     rank: string;
     flair?: string;
@@ -94,6 +96,8 @@ export interface UserProfile {
   id?: string;
   email?: string;
   emailVerified?: boolean;
+  canParticipate?: boolean;
+  joinedAt?: string;
   bio?: string;
   username: string;
   displayName: string;
@@ -113,13 +117,13 @@ export interface CreatePostInput {
   phalanxId: string;
   mediaUrl?: string;
   linkUrl?: string;
+  pollQuestion?: string;
   pollOptions?: string[];
   pollDurationDays?: number;
   tags?: string[];
 }
 
 export interface RegisterInput {
-  username: string;
   displayName: string;
   email: string;
   password: string;

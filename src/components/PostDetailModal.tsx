@@ -21,11 +21,38 @@ interface CommentItemProps {
 }
 
 const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 }) => {
-  const { voteComment, addComment } = useApp();
+  const { voteComment, addComment, editComment, deleteComment, user } = useApp();
   const [isReplying, setIsReplying] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
+  const [editText, setEditText] = useState<string | null>(null);
+  const isAuthor = user.username === comment.author.username;
+
+  const handleEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editText?.trim() || isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      if (await editComment(postId, comment.id, editText.trim())) setEditText(null);
+      else setError('Your edit could not be saved.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    const prompt = depth === 0 ? 'Delete this comment and its replies?' : 'Delete this reply?';
+    if (isSending || !window.confirm(prompt)) return;
+    setIsSending(true);
+    setError('');
+    try {
+      if (!(await deleteComment(postId, comment.id))) setError('The comment could not be deleted.');
+    } finally {
+      setIsSending(false);
+    }
+  };
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +74,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
   };
 
   const totalGlory = (comment?.upvotes ?? 0) - (comment?.downvotes ?? 0);
-  const commentAuthor = comment?.author?.username || 'Spartan';
+  const commentAuthor = comment.author.displayName || comment.author.username || 'Spartan';
 
   return (
     <div className={`relative ${depth > 0 ? 'ml-3 pl-2.5 border-l-2 border-blue-200' : ''} my-2.5`}>
@@ -91,16 +118,27 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               </button>
             </div>
 
-            <button
+            {depth === 0 && <button
               disabled={isSending}
               onClick={() => setIsReplying(!isReplying)}
               className="text-[10px] font-bold text-[#0055a2] hover:underline flex items-center gap-0.5"
             >
               <CornerDownRight className="w-3 h-3" />
               <span>Reply</span>
-            </button>
+            </button>}
+            {isAuthor && <>
+              <button type="button" disabled={isSending} onClick={() => { setEditText(comment.content); setIsReplying(false); setError(''); }} className="font-semibold text-[#0055a2]">Edit</button>
+              <button type="button" disabled={isSending} onClick={handleDelete} className="font-semibold text-rose-700">Delete</button>
+            </>}
           </div>
 
+          {editText !== null && (
+            <form onSubmit={handleEdit} className="mt-2 space-y-2">
+              <textarea required maxLength={2000} aria-label="Edit comment" disabled={isSending} value={editText} onChange={event => setEditText(event.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
+              <button type="submit" disabled={isSending || !editText.trim()} className="mr-3 rounded-lg bg-[#0055a2] px-3 py-1.5 text-xs text-white disabled:opacity-50">{isSending ? 'Saving…' : 'Save edit'}</button>
+              <button type="button" disabled={isSending} onClick={() => { setEditText(null); setError(''); }} className="text-xs">Cancel</button>
+            </form>
+          )}
           {/* Inline Reply Form */}
           {isReplying && (
             <form onSubmit={handleSendReply} className="mt-2 flex items-center gap-1.5">

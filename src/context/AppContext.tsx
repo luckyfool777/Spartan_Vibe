@@ -3,7 +3,8 @@ import type { Post, Phalanx, UserProfile, CreatePostInput, PostType, RegisterInp
 import { api, ApiError, AppState } from '../api';
 import { navigate, NAVIGATION_EVENT, params } from '../lib/navigation';
 
-export type FeedSort = 'hot' | 'new' | 'top' | 'polls';
+import type { FeedSort } from '../lib/feed';
+export type { FeedSort } from '../lib/feed';
 interface ToastMessage {
   id: string;
   title: string;
@@ -29,6 +30,7 @@ interface AppContextType {
   login: (username: string, password: string) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
+  closeAccount: () => Promise<void>;
   refresh: () => Promise<void>;
   updateProfile: (input: { displayName: string; bio?: string; avatar?: string }) => Promise<boolean>;
   setActivePhalanxId: (id: string | null) => void;
@@ -47,6 +49,8 @@ interface AppContextType {
   voteComment: (postId: string, commentId: string, direction: 1 | -1) => Promise<boolean>;
   createPost: (input: CreatePostInput) => Promise<boolean>;
   addComment: (postId: string, parentId: string | null, content: string) => Promise<boolean>;
+  editComment: (postId: string, commentId: string, content: string) => Promise<boolean>;
+  deleteComment: (postId: string, commentId: string) => Promise<boolean>;
   toggleSavePost: (postId: string) => Promise<boolean>;
   toggleJoinPhalanx: (phalanxId: string) => Promise<boolean>;
   giveAward: (postId: string, type: 'shield' | 'laurel' | 'spear') => void;
@@ -110,7 +114,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let disposed = false;
     void api.session().then(async session => {
       if (disposed) return;
-      if (session.user) await refresh();
+      if (session.user?.canParticipate === false) {
+        setData({ posts: [], phalanxes: [], user: session.user });
+        setIsAuthenticated(true);
+      } else if (session.user) await refresh();
     }).catch(error => {
       if (!disposed) setLoadError(error.message);
     }).finally(() => { if (!disposed) setIsLoading(false); });
@@ -129,17 +136,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Refresh shared results every 10 seconds and when returning to the app.
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || data.user.canParticipate === false) return;
     const sync = () => { if (document.visibilityState === 'visible') void refresh(); };
     const interval = window.setInterval(sync, 10_000);
     window.addEventListener('focus', sync);
     return () => { window.clearInterval(interval); window.removeEventListener('focus', sync); };
-  }, [isAuthenticated, refresh]);
+  }, [isAuthenticated, data.user.canParticipate, refresh]);
 
   async function authenticate(action: () => Promise<{ user: UserProfile }>) {
     const result = await action();
     setData({ posts: [], phalanxes: [], user: result.user });
     setIsAuthenticated(true);
+    setLoadError(null);
+    if (result.user.canParticipate === false) return;
     setIsLoading(true);
     await refresh();
   }
@@ -170,7 +179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const selectedPostId = url.get('post') || (window.location.hash.startsWith('#post-') ? window.location.hash.slice(6) : null);
   const selectedPost = data.posts.find(post => post.id === selectedPostId) || null;
-  const feedSort = (['new', 'top', 'hot', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
+  const feedSort = (['new', 'top', 'hot', 'weekly', 'recommended', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
   return <AppContext.Provider value={{
     ...data, isAuthenticated, isLoading, loadError, toasts,
@@ -183,6 +192,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       catch (error) { showToast('Could not sign out', (error as Error).message); }
     },
     refresh, showToast,
+    closeAccount: async () => {
+      await api.closeAccount();
+      clearSession();
+      navigate({ tab: null, post: null }, true);
+      showToast('Account closed', 'Existing contributions are shown as Deleted user.', 'success');
+    },
     updateProfile: input => mutate('profile', () => api.profile(input), 'Profile saved'),
     setActivePhalanxId: id => navigate({ category: id, tab: 'feed', post: null }),
     setFeedSort: sort => navigate({ sort }),
@@ -212,6 +227,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return result;
     }, 'Post published'),
     addComment: (id, parentId, content) => mutate(`comment:${id}:${parentId || ''}`, () => api.addComment(id, parentId, content), 'Comment added'),
+    editComment: (id, commentId, content) => mutate(`comment-edit:${commentId}`, () => api.editComment(id, commentId, content), 'Comment updated'),
+    deleteComment: (id, commentId) => mutate(`comment-edit:${commentId}`, () => api.deleteComment(id, commentId), 'Comment deleted'),
     toggleSavePost: id => mutate(`save:${id}`, () => api.savePost(id, !data.user.savedPostIds.includes(id))),
     toggleJoinPhalanx: id => mutate('interests', () => api.interests(data.user.joinedPhalanxes.includes(id)
       ? data.user.joinedPhalanxes.filter(value => value !== id) : [...data.user.joinedPhalanxes, id])),

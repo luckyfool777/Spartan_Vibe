@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase, transaction } from './database.mjs';
 import { seedDatabase } from './seed.mjs';
 import { checkPassword, hashPassword, issueSession, revokeSession, sessionUserId } from './auth.mjs';
+import { AccountError, createAccountService } from './account-tokens.mjs';
+import { createLocalMailService } from './mail.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
@@ -70,21 +72,29 @@ function send(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPath(new URL('./.data/', import.meta.url)), now = Date.now } = {}) {
+export async function createApp({
+  dataDir = process.env.DATA_DIR || fileURLToPath(new URL('./.data/', import.meta.url)),
+  now = Date.now,
+  appUrl = process.env.PUBLIC_APP_URL || 'http://localhost:3000/',
+  mailService = createLocalMailService(dataDir),
+} = {}) {
   const db = openDatabase(dataDir);
   await seedDatabase(db, now());
+  const accounts = createAccountService({ db, mailService, now, appUrl });
   const fallbackPasswordHash = await hashPassword(randomUUID());
   const loginAttempts = new Map();
 
   function readUser(userId) {
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-    if (!row) return null;
+    if (!row || row.deleted_at) return null;
     return {
       id: row.id,
       username: row.username,
       displayName: row.display_name,
       email: row.email,
       emailVerified: Boolean(row.email_verified),
+      canParticipate: row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
+      joinedAt: row.created_at,
       avatar: row.avatar,
       bio: row.bio,
       rank: 'Spartan',
@@ -97,8 +107,8 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
   }
 
   function author(userId) {
-    const row = db.prepare('SELECT username, avatar FROM users WHERE id = ?').get(userId);
-    return { username: row.username, avatar: row.avatar, rank: 'Spartan' };
+    const row = db.prepare('SELECT username, display_name, avatar FROM users WHERE id = ?').get(userId);
+    return { username: row.username, displayName: row.display_name, avatar: row.avatar, rank: 'Spartan' };
   }
 
   function voteStats(table, targetColumn, targetId, viewerId) {
@@ -139,7 +149,7 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
         WHERE o.post_id = ? GROUP BY o.id ORDER BY o.position`).all(postId);
       poll = {
         id: `poll-${postId}`,
-        question: row.title,
+        question: row.poll_question || row.title,
         options,
         totalVotes: options.reduce((total, option) => total + option.votes, 0),
         userVotedOptionId: db.prepare('SELECT option_id FROM poll_votes WHERE post_id = ? AND user_id = ?').get(postId, viewerId)?.option_id,
@@ -154,7 +164,7 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
       author: author(row.author_id),
       title: row.title,
       content: row.content,
-      type: row.type,
+      type: row.ballot_kind || row.type,
       mediaUrl: row.media_url || undefined,
       linkUrl: row.link_url || undefined,
       poll,
@@ -223,15 +233,18 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
 
       if (method === 'POST' && path === '/api/auth/register') {
         const body = await readJson(request);
-        const username = text(body.username, 'Username', 24).toLowerCase();
+        const id = randomUUID();
+        const username = body.username === undefined
+          ? 'student_' + id.replaceAll('-', '').slice(0, 16)
+          : text(body.username, 'Username', 24).toLowerCase();
         requireValue(/^[a-z0-9_]{3,24}$/.test(username), 'Username must be 3–24 letters, numbers, or underscores.');
         const displayName = text(body.displayName, 'Display name', 60);
+        requireValue(displayName.length >= 2 && displayName.length <= 30, 'Display name must be 2–30 characters.');
         const email = text(body.email, 'Email', 254).toLowerCase();
-        requireValue(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Enter a valid email address.');
+        requireValue(/^[^\s@]+@sjsu\.edu$/.test(email), 'Enter an @sjsu.edu email address.');
         requireValue(typeof body.password === 'string' && body.password.length >= 8 && body.password.length <= 128,
           'Password must be 8–128 characters.');
         const passwordHash = await hashPassword(body.password);
-        const id = randomUUID();
         try {
           db.prepare(`INSERT INTO users (id, username, display_name, email, password_hash, avatar, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -247,12 +260,13 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
 
       if (method === 'POST' && path === '/api/auth/login') {
         const body = await readJson(request);
-        const username = text(body.username, 'Username', 254).toLowerCase();
+        const username = text(body.email ?? body.username, 'Email', 254).toLowerCase();
         requireValue(typeof body.password === 'string' && body.password.length > 0 && body.password.length <= 128, 'Enter your password.');
         const key = throttleLogin(request, username);
-        const row = db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(username, username);
+        const row = db.prepare("SELECT * FROM users WHERE deleted_at IS NULL AND (email = ? OR (id LIKE 'demo-%' AND username = ?))").get(username, username);
         const valid = await checkPassword(body.password, row?.password_hash || fallbackPasswordHash);
-        requireValue(row && valid, 'Incorrect username or password.', 401, 'INVALID_CREDENTIALS');
+        const currentHash = row && db.prepare('SELECT password_hash FROM users WHERE id = ?').get(row.id)?.password_hash;
+        requireValue(row && valid && currentHash === row.password_hash, 'Incorrect email or password.', 401, 'INVALID_CREDENTIALS');
         loginAttempts.delete(key);
         revokeSession(db, request, response);
         issueSession(db, row.id, now(), response);
@@ -265,12 +279,52 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
         return send(response, 200, { ok: true });
       }
 
-      if (method === 'POST' && ['/api/auth/forgot-password', '/api/auth/request-verification', '/api/auth/verify-email'].includes(path)) {
+      if (method === 'POST' && path === '/api/auth/request-verification') {
+        requireValue(userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
         await readJson(request);
-        throw new ApiError(503, 'Email delivery is not connected yet. Email verification and password reset are not available.', 'EMAIL_NOT_CONFIGURED');
+        return send(response, 200, await accounts.requestVerification(userId, request.socket.remoteAddress));
+      }
+      if (method === 'POST' && path === '/api/auth/forgot-password') {
+        const body = await readJson(request);
+        return send(response, 200, await accounts.requestReset(body.email, request.socket.remoteAddress));
+      }
+      if (method === 'POST' && path === '/api/auth/verify-email') {
+        const body = await readJson(request);
+        accounts.verify(body.token, body.acceptedRules);
+        return send(response, 200, { ok: true });
+      }
+      if (method === 'POST' && path === '/api/auth/reset-password') {
+        const body = await readJson(request);
+        await accounts.resetPassword(body.token, body.password);
+        return send(response, 200, { ok: true });
       }
 
       requireValue(userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+      const viewer = readUser(userId);
+      requireValue(viewer, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+      if (method === 'DELETE' && path === '/api/profile') {
+        const body = await readJson(request);
+        requireValue(body.confirm === true, 'Confirm account closure.');
+        requireValue(!userId.startsWith('demo-'), 'Sample accounts are shared development fixtures.');
+        transaction(db, () => {
+          db.prepare("UPDATE users SET display_name = 'Deleted user', username = ?, email = ?, password_hash = '', avatar = 'D', bio = '', email_verified = 0, rules_accepted_at = NULL, deleted_at = ? WHERE id = ?")
+            .run('deleted-' + userId, userId + '@deleted.invalid', new Date(now()).toISOString(), userId);
+          for (const table of ['sessions', 'account_tokens', 'interests', 'saved_posts']) {
+            db.prepare('DELETE FROM ' + table + ' WHERE user_id = ?').run(userId);
+          }
+        });
+        revokeSession(db, request, response);
+        return send(response, 200, { ok: true });
+      }
+      requireValue(viewer?.canParticipate, 'Verify your email and accept the community rules to continue.', 403, 'ACTIVATION_REQUIRED');
+
+      const profileMatch = path.match(/^\/api\/profiles\/([a-z0-9_]{3,24})$/);
+      if (method === 'GET' && profileMatch) {
+        const profile = db.prepare('SELECT id, display_name, avatar, created_at FROM users WHERE username = ? AND deleted_at IS NULL').get(profileMatch[1]);
+        requireValue(profile, 'Profile not found.', 404);
+        const topics = db.prepare('SELECT id, title, created_at AS createdAt FROM posts WHERE author_id = ? ORDER BY created_at DESC, id').all(profile.id);
+        return send(response, 200, { profile: { displayName: profile.display_name, avatar: profile.avatar, joinedAt: profile.created_at, topics } });
+      }
 
       if (method === 'GET' && path === '/api/state') {
         const posts = db.prepare('SELECT id FROM posts ORDER BY created_at DESC, id').all().map(row => readPost(row.id, userId));
@@ -280,7 +334,8 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
       if (method === 'PATCH' && path === '/api/profile') {
         const body = await readJson(request);
         const current = readUser(userId);
-        const displayName = body.displayName === undefined ? current.displayName : text(body.displayName, 'Display name', 60);
+        const displayName = body.displayName === undefined ? current.displayName : text(body.displayName, 'Display name', 30);
+        requireValue(displayName.length >= 2, 'Display name must be 2–30 characters.');
         const bio = body.bio === undefined ? current.bio : text(body.bio, 'Bio', 500, false);
         const avatar = body.avatar === undefined ? current.avatar : text(body.avatar, 'Avatar', 8);
         db.prepare('UPDATE users SET display_name = ?, bio = ?, avatar = ? WHERE id = ?').run(displayName, bio, avatar, userId);
@@ -303,8 +358,10 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
       if (method === 'POST' && path === '/api/posts') {
         const body = await readJson(request);
         const title = text(body.title, 'Title', 160);
-        const content = text(body.content, 'Body', 10000, false);
-        requireValue(['text', 'poll', 'image', 'link'].includes(body.type), 'Choose a supported content type.');
+        requireValue(['text', 'poll', 'battle', 'image', 'link'].includes(body.type), 'Choose a supported content type.');
+        const battle = body.type === 'battle';
+        const ballot = body.type === 'poll' || battle;
+        const content = text(body.content, 'Description', 10000, body.type === 'text');
         requireValue(typeof body.phalanxId === 'string' && db.prepare('SELECT 1 FROM categories WHERE id = ?').get(body.phalanxId), 'Choose a valid category.');
         const mediaUrl = body.mediaUrl ? webUrl(body.mediaUrl, 'Image URL') : null;
         const linkUrl = body.linkUrl ? webUrl(body.linkUrl, 'Link URL') : null;
@@ -312,19 +369,23 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
         requireValue(body.type !== 'link' || linkUrl, 'Add a link URL.');
         let options = [];
         let expiresAt = null;
-        if (body.type === 'poll') {
-          requireValue(Array.isArray(body.pollOptions) && body.pollOptions.length >= 2 && body.pollOptions.length <= 6, 'Polls need 2–6 choices.');
-          options = body.pollOptions.map(value => text(value, 'Poll choice', 120));
-          requireValue(new Set(options.map(option => option.toLowerCase())).size === options.length, 'Poll choices must be different.');
+        let pollQuestion = null;
+        if (ballot) {
+          pollQuestion = text(body.pollQuestion, battle ? 'Battle question' : 'Poll question', 160);
+          requireValue(Array.isArray(body.pollOptions) && body.pollOptions.length >= 2 && body.pollOptions.length <= (battle ? 2 : 6),
+            battle ? 'Battles need exactly two choices.' : 'Polls need 2–6 choices.');
+          options = body.pollOptions.map(value => text(value, 'Choice', 120));
+          requireValue(new Set(options.map(option => option.toLowerCase())).size === options.length, 'Choices must be different.');
           const duration = body.pollDurationDays ?? 3;
           requireValue([1, 3, 7].includes(duration), 'Choose a poll duration of 1, 3, or 7 days.');
           expiresAt = new Date(now() + duration * DAY).toISOString();
         }
         const id = randomUUID();
         transaction(db, () => {
-          db.prepare(`INSERT INTO posts (id, category_id, author_id, title, content, type, media_url, link_url, created_at, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(id, body.phalanxId, userId, title, content, body.type, mediaUrl, linkUrl, new Date(now()).toISOString(), expiresAt);
+          // Both ballot types share the same vote constraints and result calculation.
+          db.prepare(`INSERT INTO posts (id, category_id, author_id, title, content, type, media_url, link_url, created_at, expires_at, poll_question, ballot_kind)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(id, body.phalanxId, userId, title, content, ballot ? 'poll' : body.type, mediaUrl, linkUrl, new Date(now()).toISOString(), expiresAt, pollQuestion, battle ? 'battle' : null);
           options.forEach((option, position) => db.prepare('INSERT INTO poll_options (id, post_id, text, position) VALUES (?, ?, ?, ?)')
             .run(randomUUID(), id, option, position));
         });
@@ -373,15 +434,9 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
           const content = text(body.content, 'Comment', 2000);
           const parentId = body.parentId ?? null;
           if (parentId !== null) {
-            requireValue(typeof parentId === 'string' && db.prepare('SELECT 1 FROM comments WHERE id = ? AND post_id = ?').get(parentId, postId), 'Reply to a comment on this post.');
-            // Bound UI nesting and protect rendering from unbounded recursion.
-            let ancestor = parentId;
-            let depth = 0;
-            while (ancestor) {
-              depth++;
-              ancestor = db.prepare('SELECT parent_id FROM comments WHERE id = ?').get(ancestor)?.parent_id;
-            }
-            requireValue(depth < 5, 'Reply nesting is limited to five levels.');
+            const parent = typeof parentId === 'string' && db.prepare('SELECT parent_id FROM comments WHERE id = ? AND post_id = ?').get(parentId, postId);
+            requireValue(parent, 'Reply to a comment on this post.');
+            requireValue(parent.parent_id === null, 'You can only reply to a top-level comment.');
           }
           transaction(db, () => {
             db.prepare('INSERT INTO comments (id, post_id, author_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -389,6 +444,28 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
             markParticipation(postId, userId, 'comment');
           });
           return send(response, 201, { post: readPost(postId, userId) });
+        }
+
+        const commentMatch = action?.match(/^comments\/([^/]+)$/);
+        if (commentMatch && (method === 'PATCH' || method === 'DELETE')) {
+          const commentId = commentMatch[1];
+          const body = method === 'PATCH' ? await readJson(request) : null;
+          const comment = db.prepare('SELECT author_id FROM comments WHERE id = ? AND post_id = ?').get(commentId, postId);
+          requireValue(comment, 'Comment not found.', 404);
+          requireValue(comment.author_id === userId, 'Only the author can change this comment.', 403, 'FORBIDDEN');
+          if (body) {
+            const content = text(body.content, 'Comment', 2000);
+            db.prepare('UPDATE comments SET content = ? WHERE id = ?').run(content, commentId);
+          } else {
+            transaction(db, () => {
+              db.prepare('DELETE FROM comments WHERE id = ?').run(commentId);
+              db.prepare("DELETE FROM participation WHERE post_id = ? AND kind = 'comment'").run(postId);
+              db.prepare(`INSERT INTO participation (post_id, user_id, kind, last_at)
+                SELECT post_id, author_id, 'comment', MAX(created_at)
+                FROM comments WHERE post_id = ? GROUP BY author_id`).run(postId);
+            });
+          }
+          return send(response, 200, { post: readPost(postId, userId) });
         }
 
         const commentVoteMatch = action?.match(/^comments\/([^/]+)\/vote$/);
@@ -425,7 +502,7 @@ export async function createApp({ dataDir = process.env.DATA_DIR || fileURLToPat
       throw new ApiError(404, 'Endpoint not found.');
     } catch (error) {
       if (response.headersSent || response.destroyed) return;
-      if (error instanceof ApiError) return send(response, error.status, { error: error.message, code: error.code });
+      if (error instanceof ApiError || error instanceof AccountError) return send(response, error.status, { error: error.message, code: error.code });
       console.error('API request failed:', error);
       send(response, 500, { error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
     }

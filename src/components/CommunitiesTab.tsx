@@ -17,7 +17,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
           SJSU Sub-Vibes
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Choose the campus categories you are interested in. Recommendations will use only the interests you select.
+          Follow categories to add them to your For you feed.
         </p>
       </div>
 
