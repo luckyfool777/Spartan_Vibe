@@ -6,6 +6,7 @@ import { seedDatabase } from './seed.mjs';
 import { checkPassword, hashPassword, issueSession, revokeSession, sessionUserId } from './auth.mjs';
 import { AccountError, createAccountService } from './account-tokens.mjs';
 import { createLocalMailService } from './mail.mjs';
+import { createRatings } from './ratings.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
@@ -80,6 +81,7 @@ export async function createApp({
 } = {}) {
   const db = openDatabase(dataDir);
   await seedDatabase(db, now());
+  const ratings = createRatings(db, now);
   const accounts = createAccountService({ db, mailService, now, appUrl });
   const fallbackPasswordHash = await hashPassword(randomUUID());
   const loginAttempts = new Map();
@@ -140,8 +142,11 @@ export async function createApp({
       else comments.push(comment);
     }
     const participants = db.prepare(`SELECT COUNT(DISTINCT user_id) AS total,
-      COUNT(DISTINCT CASE WHEN last_at >= ? THEN user_id END) AS weekly FROM participation WHERE post_id = ?`)
-      .get(new Date(now() - 7 * DAY).toISOString(), postId);
+      COUNT(DISTINCT CASE WHEN last_at >= ? THEN user_id END) AS weekly FROM (
+        SELECT user_id, last_at FROM participation WHERE post_id = ?
+        UNION ALL
+        SELECT user_id, last_at FROM rating_activity WHERE post_id = ?
+      )`).get(new Date(now() - 7 * DAY).toISOString(), postId, postId);
     let poll;
     if (row.type === 'poll') {
       const options = db.prepare(`SELECT o.id, o.text, COUNT(v.user_id) AS votes
@@ -164,10 +169,11 @@ export async function createApp({
       author: author(row.author_id),
       title: row.title,
       content: row.content,
-      type: row.ballot_kind || row.type,
+      type: row.rating_subject_id ? 'rating' : row.ballot_kind || row.type,
       mediaUrl: row.media_url || undefined,
       linkUrl: row.link_url || undefined,
       poll,
+      rating: row.rating_subject_id ? ratings.summary(row.rating_subject_id, viewerId) : undefined,
       ...voteStats('post_votes', 'post_id', row.id, viewerId),
       commentCount: commentRows.length,
       comments,
@@ -328,7 +334,7 @@ export async function createApp({
 
       if (method === 'GET' && path === '/api/state') {
         const posts = db.prepare('SELECT id FROM posts ORDER BY created_at DESC, id').all().map(row => readPost(row.id, userId));
-        return send(response, 200, { posts, phalanxes: readCategories(userId), user: readUser(userId) });
+        return send(response, 200, { posts, phalanxes: readCategories(userId), ratingSubjects: ratings.list(), user: viewer });
       }
 
       if (method === 'PATCH' && path === '/api/profile') {
@@ -358,11 +364,17 @@ export async function createApp({
       if (method === 'POST' && path === '/api/posts') {
         const body = await readJson(request);
         const title = text(body.title, 'Title', 160);
-        requireValue(['text', 'poll', 'battle', 'image', 'link'].includes(body.type), 'Choose a supported content type.');
+        requireValue(['text', 'poll', 'battle', 'rating', 'image', 'link'].includes(body.type), 'Choose a supported content type.');
         const battle = body.type === 'battle';
         const ballot = body.type === 'poll' || battle;
         const content = text(body.content, 'Description', 10000, body.type === 'text');
         requireValue(typeof body.phalanxId === 'string' && db.prepare('SELECT 1 FROM categories WHERE id = ?').get(body.phalanxId), 'Choose a valid category.');
+        let ratingSubjectId = null;
+        if (body.type === 'rating') {
+          const subject = typeof body.ratingSubjectId === 'string' && ratings.subject(body.ratingSubjectId);
+          requireValue(subject?.categoryId === body.phalanxId, 'Choose a rating subject from this category.');
+          ratingSubjectId = subject.id;
+        }
         const mediaUrl = body.mediaUrl ? webUrl(body.mediaUrl, 'Image URL') : null;
         const linkUrl = body.linkUrl ? webUrl(body.linkUrl, 'Link URL') : null;
         requireValue(body.type !== 'image' || mediaUrl, 'Add an image URL.');
@@ -383,9 +395,10 @@ export async function createApp({
         const id = randomUUID();
         transaction(db, () => {
           // Both ballot types share the same vote constraints and result calculation.
-          db.prepare(`INSERT INTO posts (id, category_id, author_id, title, content, type, media_url, link_url, created_at, expires_at, poll_question, ballot_kind)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(id, body.phalanxId, userId, title, content, ballot ? 'poll' : body.type, mediaUrl, linkUrl, new Date(now()).toISOString(), expiresAt, pollQuestion, battle ? 'battle' : null);
+          const storageType = ballot ? 'poll' : ratingSubjectId ? 'text' : body.type;
+          db.prepare(`INSERT INTO posts (id, category_id, author_id, title, content, type, media_url, link_url, created_at, expires_at, poll_question, ballot_kind, rating_subject_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(id, body.phalanxId, userId, title, content, storageType, mediaUrl, linkUrl, new Date(now()).toISOString(), expiresAt, pollQuestion, battle ? 'battle' : null, ratingSubjectId);
           options.forEach((option, position) => db.prepare('INSERT INTO poll_options (id, post_id, text, position) VALUES (?, ?, ?, ?)')
             .run(randomUUID(), id, option, position));
         });
@@ -418,6 +431,17 @@ export async function createApp({
             });
           }
           return send(response, 200, { post: readPost(postId, userId) });
+        }
+
+        if (method === 'PUT' && action === 'rating') {
+          const { score } = await readJson(request);
+          requireValue(sessionUserId(db, request, now()) === userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+          requireValue(post.rating_subject_id, 'This topic does not have a rating subject.');
+          requireValue(Number.isInteger(score) && score >= 1 && score <= 5, 'Choose a whole score from 1 to 5.');
+          // The topic can have been removed while the request body was arriving.
+          assertPost(postId);
+          ratings.save(post.rating_subject_id, postId, userId, score);
+          return send(response, 200, { post: readPost(postId, userId), ratingSubjects: ratings.list() });
         }
 
         if (method === 'PUT' && action === 'vote') {

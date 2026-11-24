@@ -307,6 +307,46 @@ test('persistent multi-user campus API', async t => {
       assert.equal(replacement.data.post.type, 'battle');
     });
 
+    await t.test('ratings share a subject across topics, preserve one score per account, and rank ties by count', async () => {
+      const input = { type: 'rating', title: 'North Garage on weekdays', phalanxId: 'sjsu_parking', ratingSubjectId: 'north-garage' };
+      assert.equal((await alice.request('/api/posts', 'POST', { ...input, ratingSubjectId: 'dining-commons' })).status, 400);
+      assert.equal((await alice.request('/api/posts', 'POST', { ...input, ratingSubjectId: 'missing' })).status, 400);
+      const first = (await alice.request('/api/posts', 'POST', input)).data.post;
+      const second = (await bob.request('/api/posts', 'POST', { ...input, title: 'North Garage at night' })).data.post;
+      const other = (await alice.request('/api/posts', 'POST', { ...input, ratingSubjectId: 'south-garage', title: 'South Garage' })).data.post;
+      assert.equal(first.type, 'rating');
+      assert.equal(first.rating.average, null);
+      assert.equal(first.rating.ratingCount, 0);
+      const rate = (client, post, score) => client.request(`/api/posts/${post.id}/rating`, 'PUT', { score });
+      assert.equal((await rate(anonymous, first, 5)).status, 401);
+      assert.equal((await rate(alice, first, 1.5)).status, 400);
+      assert.equal((await rate(alice, first, 6)).status, 400);
+      assert.equal((await rate(alice, poll, 4)).status, 400);
+      await alice.request(`/api/posts/${first.id}/comments`, 'POST', { content: 'Testing this garage.' });
+      const saved = await rate(alice, first, 3);
+      assert.equal(saved.data.post.participantCount, 1, 'Rating and comment from the same account are deduplicated');
+      assert.equal(saved.data.post.weeklyParticipantCount, 1);
+      assert.equal(saved.data.post.rating.userScore, 3);
+      const secondRead = (await bob.request(`/api/posts/${second.id}`)).data.post;
+      assert.equal(secondRead.rating.average, 3);
+      assert.equal(secondRead.rating.userScore, null);
+      assert.equal(secondRead.participantCount, 0, 'Rating participation belongs to the topic used to rate');
+      await rate(bob, second, 4);
+      await rate(alice, other, 4);
+      const change = await rate(alice, second, 4);
+      assert.equal(change.data.post.rating.average, 4);
+      assert.equal(change.data.post.rating.ratingCount, 2);
+      const parkingSubjects = change.data.ratingSubjects.filter(subject => subject.categoryId === 'sjsu_parking' && subject.ratingCount);
+      assert.deepEqual(parkingSubjects.map(subject => subject.id), ['north-garage', 'south-garage']);
+      const replay = await rate(alice, second, 4);
+      assert.equal(replay.data.post.rating.ratingCount, 2);
+      const linked = (await alice.request(`/api/posts/${first.id}`)).data.post.rating;
+      assert.equal(linked.userScore, 4);
+      assert.equal(linked.average, 4);
+      assert.equal((await alice.request(`/api/posts/${first.id}`, 'DELETE')).status, 200);
+      assert.equal((await alice.request(`/api/posts/${second.id}`)).data.post.rating.ratingCount, 2, 'Deleting a discussion does not delete subject ratings');
+    });
+
     await t.test('delete enforces author ownership and removes dependent rows', async () => {
       assert.equal((await alice.request(`/api/posts/${secondPoll.id}`, 'DELETE')).status, 200);
       assert.equal((await alice.request(`/api/posts/${secondPoll.id}`)).status, 404);

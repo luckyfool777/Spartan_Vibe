@@ -51,6 +51,12 @@ export function openDatabase(dataDir) {
       category_id TEXT NOT NULL REFERENCES categories(id),
       PRIMARY KEY(user_id, category_id)
     );
+    CREATE TABLE IF NOT EXISTS rating_subjects (
+      id TEXT PRIMARY KEY,
+      category_id TEXT NOT NULL REFERENCES categories(id),
+      name TEXT NOT NULL COLLATE NOCASE,
+      UNIQUE(category_id, name)
+    );
     CREATE TABLE IF NOT EXISTS posts (
       id TEXT PRIMARY KEY,
       category_id TEXT NOT NULL REFERENCES categories(id),
@@ -64,7 +70,20 @@ export function openDatabase(dataDir) {
       expires_at TEXT,
       poll_question TEXT,
       ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle')),
+      rating_subject_id TEXT REFERENCES rating_subjects(id) CHECK(rating_subject_id IS NULL OR type = 'text'),
       is_closed INTEGER NOT NULL DEFAULT 0 CHECK(is_closed IN (0, 1))
+    );
+    CREATE TABLE IF NOT EXISTS ratings (
+      subject_id TEXT NOT NULL REFERENCES rating_subjects(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5 AND typeof(score) = 'integer'),
+      PRIMARY KEY(subject_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS rating_activity (
+      post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      last_at TEXT NOT NULL,
+      PRIMARY KEY(post_id, user_id)
     );
     CREATE TABLE IF NOT EXISTS poll_options (
       id TEXT PRIMARY KEY,
@@ -139,6 +158,10 @@ export function openDatabase(dataDir) {
   if (!postColumns.includes('ballot_kind')) {
     db.exec("ALTER TABLE posts ADD COLUMN ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle'))");
   }
+  if (!postColumns.includes('rating_subject_id')) {
+    db.exec("ALTER TABLE posts ADD COLUMN rating_subject_id TEXT REFERENCES rating_subjects(id) CHECK(rating_subject_id IS NULL OR type = 'text')");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_posts_rating_subject ON posts(rating_subject_id)');
   if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'rules_accepted_at')) {
     db.exec('ALTER TABLE users ADD COLUMN rules_accepted_at TEXT');
   }

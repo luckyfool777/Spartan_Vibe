@@ -16,6 +16,7 @@ import { AccountActionPage, ActivateAccount } from './components/AccountActionPa
 import { Shield, X } from 'lucide-react';
 import { navigate, NAVIGATION_EVENT, params } from './lib/navigation';
 import { orderFeed } from './lib/feed';
+import { RatingRankings } from './components/RatingRankings';
 
 const MainApp: React.FC = () => {
   const {
@@ -32,16 +33,17 @@ const MainApp: React.FC = () => {
     loadError,
     refresh,
     user,
+    ratingSubjects,
     logout,
   } = useApp();
 
   const readTab = (): MobileTab => {
     const tab = params().get('tab');
-    return ['feed', 'polls', 'communities', 'profile'].includes(tab || '') ? tab as MobileTab : 'feed';
+    return ['feed', 'polls', 'communities', 'profile', 'rankings'].includes(tab || '') ? tab as MobileTab : 'feed';
   };
   const [activeTab, updateActiveTab] = useState<MobileTab>(readTab);
   const [contentType, setContentType] = useState(() => params().get('type') || 'all');
-  const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null, profile: null });
+  const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null, profile: null, subject: null });
   useEffect(() => {
     const sync = () => { updateActiveTab(readTab()); setContentType(params().get('type') || 'all'); };
     window.addEventListener('popstate', sync);
@@ -70,6 +72,8 @@ const MainApp: React.FC = () => {
   }
 
   // Filter posts based on active tab and filters
+  const filterSubject = activeTab === 'feed' ? params().get('subject') : null;
+  const subject = ratingSubjects.find(subject => subject.id === filterSubject);
   const matchingPosts = posts.filter(post => {
     if (!post) return false;
     // If on Polls tab, show only polls
@@ -78,7 +82,9 @@ const MainApp: React.FC = () => {
     }
     if (activeTab === 'feed' && contentType === 'poll' && post.type !== 'poll') return false;
     if (activeTab === 'feed' && contentType === 'battle' && post.type !== 'battle') return false;
-    if (activeTab === 'feed' && contentType === 'discussion' && (post.type === 'poll' || post.type === 'battle')) return false;
+    if (activeTab === 'feed' && contentType === 'rating' && post.type !== 'rating') return false;
+    if (activeTab === 'feed' && contentType === 'discussion' && (post.poll || post.rating)) return false;
+    if (filterSubject && post.rating?.id !== filterSubject) return false;
     // Phalanx filter
     if (activePhalanxId && post.phalanxId !== activePhalanxId) {
       return false;
@@ -90,8 +96,9 @@ const MainApp: React.FC = () => {
       const matchContent = (post.content || '').toLowerCase().includes(q);
       const matchAuthor = (post.author.displayName || post.author.username).toLowerCase().includes(q);
       const matchQuestion = post.poll?.question.toLowerCase().includes(q);
+      const matchSubject = post.rating?.name.toLowerCase().includes(q);
       const matchTag = Array.isArray(post.tags) && post.tags.some(t => String(t || '').toLowerCase().includes(q));
-      if (!matchTitle && !matchContent && !matchAuthor && !matchQuestion && !matchTag) {
+      if (!matchTitle && !matchContent && !matchAuthor && !matchQuestion && !matchSubject && !matchTag) {
         return false;
       }
     }
@@ -173,11 +180,16 @@ const MainApp: React.FC = () => {
               setActiveTab('feed');
             }}
           />
-        ) : activeTab === 'profile' ? (
+        ) : activeTab === 'rankings' ? <RatingRankings /> : activeTab === 'profile' ? (
           params().get('profile') ? <PublicProfileTab key={params().get('profile')} username={params().get('profile')!} /> : <ProfileTab />
         ) : (
           /* Feed & Polls View */
           <div className="space-y-3 pb-24">
+            {activeTab === 'feed' && <button onClick={() => setActiveTab('rankings')} className="rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs font-bold text-[#0055a2]">Rating rankings</button>}
+            {filterSubject && <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-white p-3 text-xs">
+              <span>Rating topics for {subject?.name || 'this subject'}</span>
+              <button onClick={() => navigate({ subject: null })} className="font-semibold text-[#0055a2] underline">Show all subjects</button>
+            </div>}
             {/* Sort Sub-bar */}
             <div className="flex flex-wrap gap-2 items-center justify-between px-1 text-xs">
               <div className="flex flex-wrap items-center gap-1" aria-label="Feed order">
@@ -210,7 +222,7 @@ const MainApp: React.FC = () => {
                 >{label}</button>)}
               </div>
 
-              {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option><option value="battle">Battle</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
+              {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value, subject: null })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option><option value="battle">Battle</option><option value="rating">Rating</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
             </div>
             {feedSort === 'recommended' && <p className="px-1 text-xs text-slate-600">
               {user.joinedPhalanxes.length ? 'Topics from your interests, mixed with popular topics.' : 'Showing popular topics. Choose interests in SJSU Hub to personalize this feed.'}

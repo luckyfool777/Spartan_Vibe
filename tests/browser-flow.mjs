@@ -208,13 +208,57 @@ try {
   assert.equal(a.url(), filteredURL, 'Closing detail returns to the same feed filters');
   await noHorizontalOverflow(a, 'Mobile filtered feed');
 
+  async function publishRating(page, topicTitle) {
+    await page.getByRole('button', { name: 'Create Post', exact: true }).click();
+    const modal = page.getByRole('dialog', { name: 'New SJSU Post' });
+    await modal.getByRole('button', { name: 'Rating', exact: true }).click();
+    await modal.getByLabel('Category', { exact: true }).selectOption('sjsu_parking');
+    await modal.getByLabel('Rating subject', { exact: true }).selectOption('north-garage');
+    await modal.getByLabel('Post title', { exact: true }).fill(topicTitle);
+    await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+    const detail = page.getByRole('dialog', { name: 'Post details' });
+    await expect(detail.getByRole('heading', { name: topicTitle, exact: true })).toBeVisible();
+    return detail;
+  }
+  const firstRating = await publishRating(a, 'North Garage weekday experience');
+  const firstRatingUrl = a.url();
+  await firstRating.getByLabel('Rate this subject', { exact: true }).selectOption('3');
+  await firstRating.getByRole('button', { name: 'Save rating', exact: true }).click();
+  await expect(firstRating.getByText('3.00/5 · 1 rating', { exact: true })).toBeVisible();
+
+  await b.getByRole('button', { name: 'Close post details', exact: true }).click();
+  const secondRating = await publishRating(b, 'North Garage after class');
+  const secondRatingUrl = b.url();
+  await expect(secondRating.getByText('3.00/5 · 1 rating', { exact: true })).toBeVisible();
+  await secondRating.getByLabel('Rate this subject', { exact: true }).selectOption('5');
+  await secondRating.getByRole('button', { name: 'Save rating', exact: true }).click();
+  await expect(secondRating.getByText('4.00/5 · 2 ratings', { exact: true })).toBeVisible();
+
+  await a.goto(secondRatingUrl);
+  await expect(firstRating.getByText('Your rating: 3/5', { exact: true })).toBeVisible();
+  await firstRating.getByLabel('Rate this subject', { exact: true }).selectOption('4');
+  await firstRating.getByRole('button', { name: 'Save rating', exact: true }).click();
+  await expect(firstRating.getByText('4.50/5 · 2 ratings', { exact: true })).toBeVisible();
+  await a.goto(firstRatingUrl);
+  await expect(firstRating.getByText('4.50/5 · 2 ratings', { exact: true })).toBeVisible();
+  await a.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await a.getByRole('button', { name: 'Rating rankings', exact: true }).click();
+  await a.getByLabel('Ranking category').selectOption('sjsu_parking');
+  await expect(a.getByText('1. North Garage', { exact: true })).toBeVisible();
+  await expect(a.getByText('4.50/5 · 2 ratings', { exact: true })).toBeVisible();
+  await expect(a.getByText(/South Garage/)).toHaveCount(0);
+  await noHorizontalOverflow(a, 'Mobile rating rankings');
+  await a.getByRole('button', { name: 'View topics', exact: true }).click();
+  await expect(a.getByRole('heading', { name: 'North Garage weekday experience', exact: true })).toBeVisible();
+  await expect(a.getByRole('heading', { name: 'North Garage after class', exact: true })).toBeVisible();
+
   await b.getByRole('button', { name: 'Close post details', exact: true }).click();
   await b.getByRole('button', { name: 'Profile', exact: true }).click();
   await b.getByRole('button', { name: 'Close account', exact: true }).click();
   await expect(b.getByRole('button', { name: 'Confirm account closure' })).toBeVisible();
   await b.getByRole('button', { name: 'Confirm account closure' }).click();
   await expect(b.getByRole('heading', { name: 'Spartan ID Pass' })).toBeVisible();
-  await a.reload();
+  await a.goto(filteredURL);
   await a.getByRole('heading', { name: title, exact: true, level: 2 }).click();
   await expect(a.getByRole('dialog').getByText('Deleted user', { exact: true })).toBeVisible();
   await expect(a.getByRole('dialog').getByText('Student Union works for me after class.', { exact: true })).toBeVisible();
@@ -239,7 +283,7 @@ try {
   await expect(a.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
 
   assert.deepEqual(errors, [], 'No browser JavaScript errors');
-  console.log('Browser flow passed: registration, persisted poll, isolated accounts, vote changes, comments, failed draft, failed refresh recovery, share link, filters, mobile/desktop layouts.');
+  console.log('Browser flow passed: registration, polling, comments, account closure, Battle, shared ratings, rankings, failure recovery, and mobile/desktop layouts.');
   console.log(`Isolated test database: ${dataDir}`);
 } finally {
   await browser?.close();

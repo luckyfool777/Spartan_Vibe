@@ -1,7 +1,7 @@
 import React from 'react';
 import { Home, BarChart2, Plus, Users, User } from 'lucide-react';
 
-export type MobileTab = 'feed' | 'polls' | 'create' | 'communities' | 'profile';
+export type MobileTab = 'feed' | 'polls' | 'create' | 'communities' | 'profile' | 'rankings';
 
 interface BottomNavProps {
   activeTab: MobileTab;

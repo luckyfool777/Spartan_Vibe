@@ -23,13 +23,14 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 | 帖子 | `posts` | 服务端从会话决定作者；Category 与 Type 独立；UTC 时间 |
 | Poll 选项 | `poll_options` | 选项绑定帖子、固定显示顺序 |
 | Poll 票 | `poll_votes` | `(post_id,user_id)` 唯一；复合外键限制选项属于该投票 |
+| 固定评分对象、分数与话题参与 | `rating_subjects`、`ratings`、`rating_activity` | 分数按对象和账号唯一，话题记录实际从哪里提交，重复提交同分不刷新参与时间 |
 | 帖赞 | `post_votes` | 与 Poll 票分离；每账号每帖一条方向记录 |
 | 评论及回复 | `comments`、`comment_votes` | 评论归属帖子；回复须属于同一帖子，嵌套有限 |
 | 收藏 | `saved_posts` | 每账号每帖唯一 |
 | 参与基础数据 | `participation` | 每账号、帖子、参与类型记录最近有效参与时间 |
 | 举报 | `reports` | 每账号每帖一条；保存原因、说明、pending 状态；管理后续 |
 
-当前数据库没有 Rating 对象/评分表，也不把 Poll 票当评分。固定对象目录、评分量表、对象新增权限须在后续工作包落实。
+Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题的同一对象共享平均分和人数。评分投稿的真实话题参与记录用于全站和周榜，与同话题的评论和投票通过账号去重。目录由本地固定样例提供。
 
 ## 核心流程
 
@@ -52,6 +53,7 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 | GET | `/api/state` | 当前账号看到的共享帖子、分区、个人状态 |
 | GET / POST / DELETE | `/api/posts/:id` / `/api/posts` / `/api/posts/:id` | 读取、创建、作者删除 |
 | PUT | `/api/posts/:id/poll-vote` | 幂等地设置当前选项 |
+| PUT | `/api/posts/:id/rating` | 幂等地设置对象的 1–5 整数评分 |
 | PUT | `/api/posts/:id/vote` | 设置帖赞方向：-1/0/1 |
 | POST | `/api/posts/:id/comments` | 评论或回复 |
 | PUT | `/api/posts/:id/comments/:cid/vote` | 评论赞 |

@@ -21,7 +21,6 @@ export function ActivateAccount({ onSignOut }: { onSignOut: () => Promise<void> 
   async function requestLink() {
     setPending(true);
     setError('');
-    setNotice('');
     try {
       setNotice((await api.requestVerification()).message);
     } catch (error) {
@@ -33,7 +32,7 @@ export function ActivateAccount({ onSignOut }: { onSignOut: () => Promise<void> 
 
   return <AccountPanel title="Activate your Spartan Vibe account">
     <p>Verify your email and accept the community rules to join the conversation.</p>
-    <p className="text-slate-600">In local development, open the verification link in the latest message in the server’s private outbox.</p>
+    <p className="text-slate-600">For a local test, open the latest matching JSON message in <code>server/.data/outbox/</code> and paste its <code>link</code> into your browser.</p>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="text-rose-700">{error}</p>}
     <button className={primary} disabled={pending} onClick={requestLink}>{pending ? 'Preparing…' : 'Request verification link'}</button>

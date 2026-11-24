@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { Post, Phalanx, UserProfile, CreatePostInput, PostType, RegisterInput } from '../types';
+import type { Post, Phalanx, RatingSubject, UserProfile, CreatePostInput, PostType, RegisterInput } from '../types';
 import { api, ApiError, AppState } from '../api';
 import { navigate, NAVIGATION_EVENT, params } from '../lib/navigation';
 
@@ -14,6 +14,7 @@ interface ToastMessage {
 interface AppContextType {
   posts: Post[];
   phalanxes: Phalanx[];
+  ratingSubjects: RatingSubject[];
   user: UserProfile;
   activePhalanxId: string | null;
   feedSort: FeedSort;
@@ -48,6 +49,7 @@ interface AppContextType {
   votePoll: (postId: string, optionId: string) => Promise<boolean>;
   voteComment: (postId: string, commentId: string, direction: 1 | -1) => Promise<boolean>;
   createPost: (input: CreatePostInput) => Promise<boolean>;
+  ratePost: (id: string, score: number) => Promise<boolean>;
   addComment: (postId: string, parentId: string | null, content: string) => Promise<boolean>;
   editComment: (postId: string, commentId: string, content: string) => Promise<boolean>;
   deleteComment: (postId: string, commentId: string) => Promise<boolean>;
@@ -62,10 +64,11 @@ const EMPTY_USER: UserProfile = {
   username: '', displayName: '', avatar: 'S', rank: 'Spartan', rankLevel: 1,
   gloryKarma: 0, shieldCount: 0, joinedPhalanxes: [], savedPostIds: [],
 };
+const EMPTY_DATA: AppState = { posts: [], phalanxes: [], ratingSubjects: [], user: EMPTY_USER };
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<AppState>({ posts: [], phalanxes: [], user: EMPTY_USER });
+  const [data, setData] = useState<AppState>(EMPTY_DATA);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -85,7 +88,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearSession = useCallback(() => {
     requestVersion.current++;
-    setData({ posts: [], phalanxes: [], user: EMPTY_USER });
+    setData(EMPTY_DATA);
     setIsAuthenticated(false);
     setIsLoading(false);
     setLoadError(null);
@@ -115,7 +118,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void api.session().then(async session => {
       if (disposed) return;
       if (session.user?.canParticipate === false) {
-        setData({ posts: [], phalanxes: [], user: session.user });
+        setData({ ...EMPTY_DATA, user: session.user });
         setIsAuthenticated(true);
       } else if (session.user) await refresh();
     }).catch(error => {
@@ -145,7 +148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   async function authenticate(action: () => Promise<{ user: UserProfile }>) {
     const result = await action();
-    setData({ posts: [], phalanxes: [], user: result.user });
+    setData({ ...EMPTY_DATA, user: result.user });
     setIsAuthenticated(true);
     setLoadError(null);
     if (result.user.canParticipate === false) return;
@@ -159,14 +162,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pending.current.add(key);
     requestVersion.current++;
     try {
-      const result = await action() as { post?: Post; user?: UserProfile } | undefined;
+      const result = await action() as { post?: Post; user?: UserProfile; ratingSubjects?: RatingSubject[] } | undefined;
       // The write response is authoritative even if the following refresh fails.
       requestVersion.current++;
-      if (result?.post || result?.user) setData(previous => ({
-        ...previous,
-        user: result.user || previous.user,
-        posts: result.post ? [result.post, ...previous.posts.filter(post => post.id !== result.post!.id)] : previous.posts,
-      }));
+      if (result?.post || result?.user || result?.ratingSubjects) setData(previous => {
+        const updatedPost = result.post;
+        const rating = updatedPost?.rating;
+        const posts = updatedPost ? previous.posts.filter(post => post.id !== updatedPost.id) : previous.posts;
+        return {
+          ...previous,
+          user: result.user || previous.user,
+          ratingSubjects: result.ratingSubjects || previous.ratingSubjects,
+          posts: updatedPost ? [updatedPost, ...posts.map(post =>
+            rating && post.rating?.id === rating.id ? { ...post, rating } : post
+          )] : posts,
+        };
+      });
       await refresh();
       if (success) showToast(success, undefined, 'success');
       return true;
@@ -199,7 +210,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast('Account closed', 'Existing contributions are shown as Deleted user.', 'success');
     },
     updateProfile: input => mutate('profile', () => api.profile(input), 'Profile saved'),
-    setActivePhalanxId: id => navigate({ category: id, tab: 'feed', post: null }),
+    setActivePhalanxId: id => navigate({ category: id, subject: null, tab: 'feed', post: null }),
     setFeedSort: sort => navigate({ sort }),
     setSearchQuery: q => navigate({ q: q || null, tab: 'feed', post: null }, true),
     setSelectedPost: post => navigate({ post: post?.id || null }),
@@ -223,9 +234,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     createPost: input => mutate('create', async () => {
       const result = await api.createPost(input);
       setIsCreatePostOpen(false);
-      navigate({ tab: 'feed', category: null, q: null, sort: 'new', type: null, post: result.post.id });
+      navigate({ tab: 'feed', category: null, q: null, sort: 'new', type: null, subject: null, post: result.post.id });
       return result;
     }, 'Post published'),
+    ratePost: (id, score) => mutate('rating:' + (data.posts.find(post => post.id === id)?.rating?.id || id), () => api.ratePost(id, score), 'Rating saved'),
     addComment: (id, parentId, content) => mutate(`comment:${id}:${parentId || ''}`, () => api.addComment(id, parentId, content), 'Comment added'),
     editComment: (id, commentId, content) => mutate(`comment-edit:${commentId}`, () => api.editComment(id, commentId, content), 'Comment updated'),
     deleteComment: (id, commentId) => mutate(`comment-edit:${commentId}`, () => api.deleteComment(id, commentId), 'Comment deleted'),

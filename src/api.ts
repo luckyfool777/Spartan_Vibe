@@ -1,4 +1,4 @@
-import type { CreatePostInput, Phalanx, Post, RegisterInput, UserProfile } from './types';
+import type { CreatePostInput, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -34,6 +34,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
 export interface AppState {
   posts: Post[];
   phalanxes: Phalanx[];
+  ratingSubjects: RatingSubject[];
   user: UserProfile;
 }
 
@@ -57,6 +58,7 @@ export const api = {
   verifyEmail: (token: string) => request('/auth/verify-email', 'POST', { token, acceptedRules: true }),
   resetPassword: (token: string, password: string) => request('/auth/reset-password', 'POST', { token, password }),
   createPost: (input: CreatePostInput) => request<{ post: Post }>('/posts', 'POST', input),
+  ratePost: (id: string, score: number) => request<{ post: Post; ratingSubjects: RatingSubject[] }>('/posts/' + encodeURIComponent(id) + '/rating', 'PUT', { score }),
   deletePost: (id: string) => request(`/posts/${encodeURIComponent(id)}`, 'DELETE'),
   votePoll: (id: string, optionId: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/poll-vote`, 'PUT', { optionId }),
   votePost: (id: string, direction: number) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/vote`, 'PUT', { direction }),

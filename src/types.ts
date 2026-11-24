@@ -1,4 +1,16 @@
-export type PostType = 'text' | 'poll' | 'battle' | 'image' | 'link';
+export type PostType = 'text' | 'poll' | 'battle' | 'rating' | 'image' | 'link';
+
+export interface RatingSubject {
+  id: string;
+  categoryId: string;
+  name: string;
+  average: number | null;
+  ratingCount: number;
+}
+
+export interface TopicRating extends RatingSubject {
+  userScore: number | null;
+}
 
 export interface PollOption {
   id: string;
@@ -60,6 +72,7 @@ export interface Post {
   mediaUrl?: string;
   linkUrl?: string;
   poll?: Poll;
+  rating?: TopicRating;
   upvotes: number;
   downvotes: number;
   userVote: 1 | -1 | 0;
@@ -120,6 +133,7 @@ export interface CreatePostInput {
   pollQuestion?: string;
   pollOptions?: string[];
   pollDurationDays?: number;
+  ratingSubjectId?: string;
   tags?: string[];
 }
 

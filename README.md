@@ -40,6 +40,8 @@ The API independently checks accounts, authorship, poll deadlines, option member
 
 - Registration, password login, logout, and cookie-based sessions.
 - Discussion, image-URL, Poll, and two-choice Battle creation. Title and ballot question can differ. Cancel discards the draft.
+- Rating topics link to a fixed subject. A student's 1–5 score is shared across topics for that subject.
+- Category rating rankings sort by average score, then rating count, and exclude unrated subjects.
 - Independent accounts, persistent shared posts, one poll vote per account, vote replacement, closed-poll results.
 - Top-level comments and one level of replies. Authors can edit and delete their own items. Deleting a top-level comment removes its replies.
 - Account-specific saved posts and explicitly selected category interests.
@@ -53,7 +55,7 @@ The API independently checks accounts, authorship, poll deadlines, option member
 
 Next work includes guest read-only browsing, staff report management, author post editing, file uploads, and a production mail adapter.
 
-Ratings use the FR’s 1–5 scale and need a fixed object directory and creation rules. Today, **Popular** and **This week** count distinct voting and commenting accounts. Weekly ordering uses participation in the past seven days regardless of publication date, with newer topics first on ties. **For you** alternates interests (weekly order) and overall popularity, and skips repeated topics. Rating participation will be added with the Rating module.
+Rating subjects come from the local Dining & Housing and Parking catalog. Catalog creation and merging are planned. **Popular** and **This week** count distinct accounts that vote, rate, or comment on a topic. Weekly ordering uses activity in the past seven days regardless of publication date, with newer topics first on ties. **For you** alternates interests (weekly order) and overall popularity, and skips repeated topics.
 
 ## Commands
 
@@ -78,6 +80,7 @@ For separate terminals, use `npm run dev:api` and `npm run dev:ui`. The separate
 - `tests/`: meaningful API and browser integration checks.
 - [Project plan](docs/PROJECT_PLAN.md): work packages, subtasks, dependencies, and previous acceptance results.
 - [Implementation backlog](docs/IMPLEMENTATION_BACKLOG.md): current ordered checklist based on the course requirements.
+- [Local testing guide](docs/LOCAL_TESTING.md): test accounts, outbox verification, and two-account Rating walkthrough.
 - [Requirements tracker](docs/REQUIREMENTS_STATUS.md): implemented scope, remaining scope, and draft rules to reconcile with the latest FR/US.
 - [Architecture](docs/ARCHITECTURE.md): data model, API, and rationale.
 - `presentation/`: the previous UI presentation snapshot and scripts; these are not automatically updated with every application change.

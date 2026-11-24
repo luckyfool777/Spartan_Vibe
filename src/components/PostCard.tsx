@@ -16,6 +16,7 @@ import { PollWidget } from './PollWidget';
 import { UserAvatar } from './UserAvatar';
 import { relativeTime } from '../lib/format';
 import { navigate } from '../lib/navigation';
+import { RatingSummary, RatingWidget } from './RatingWidget';
 
 interface PostCardProps {
   post: Post;
@@ -133,7 +134,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
 
         {/* Post Title */}
         <p className="mb-1 text-[11px] text-slate-600">
-          {post.type === 'battle' ? 'Battle' : post.type === 'poll' ? 'Poll' : 'Discussion'}
+          {post.type === 'rating' ? 'Rating' : post.type === 'battle' ? 'Battle' : post.type === 'poll' ? 'Poll' : 'Discussion'}
           {' · '}{post.participantCount ?? 0} participants
         </p>
         <h2
@@ -173,6 +174,18 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         {post.poll && (
           <PollWidget postId={post.id} poll={post.poll} battle={post.type === 'battle'} />
         )}
+        {post.rating && (isDetailed
+          ? <RatingWidget key={post.id} postId={post.id} rating={post.rating} />
+          : <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-3">
+            <div>
+              <p className="text-xs font-semibold">{post.rating.name}</p>
+              <RatingSummary rating={post.rating} />
+            </div>
+            <button className="text-xs font-semibold text-[#0055a2] underline" onClick={event => {
+              event.stopPropagation();
+              setSelectedPost(post);
+            }}>Open rating</button>
+          </div>)}
 
         {/* Media / Image */}
         {post.type === 'image' && post.mediaUrl && (

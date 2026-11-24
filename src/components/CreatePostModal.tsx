@@ -15,6 +15,7 @@ export const CreatePostModal: React.FC = () => {
     closeCreatePost,
     initialCreateType,
     phalanxes,
+    ratingSubjects,
     activePhalanxId,
     createPost,
     showToast,
@@ -25,6 +26,7 @@ export const CreatePostModal: React.FC = () => {
     activePhalanxId || phalanxes[0]?.id || 'sjsu_campus'
   );
   const [title, setTitle] = useState('');
+  const [ratingSubjectId, setRatingSubjectId] = useState('');
   const [pollQuestion, setPollQuestion] = useState('');
   const [content, setContent] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
@@ -37,6 +39,7 @@ export const CreatePostModal: React.FC = () => {
   const [error, setError] = useState('');
   const isBattle = postType === 'battle';
   const isBallot = postType === 'poll' || isBattle;
+  const matchingSubjects = ratingSubjects.filter(subject => subject.categoryId === selectedPhalanxId);
 
   useEffect(() => {
     if (isCreatePostOpen) {
@@ -49,6 +52,7 @@ export const CreatePostModal: React.FC = () => {
 
   const discardForm = () => {
     setTitle('');
+    setRatingSubjectId('');
     setPollQuestion('');
     setContent('');
     setMediaUrl('');
@@ -91,6 +95,10 @@ export const CreatePostModal: React.FC = () => {
       setError('Please provide a description for your discussion.');
       return;
     }
+    if (postType === 'rating' && !matchingSubjects.some(subject => subject.id === ratingSubjectId)) {
+      setError('Choose a rating subject from this category.');
+      return;
+    }
     if (isBallot) {
       if (!pollQuestion.trim()) {
         setError('Please provide a question.');
@@ -118,6 +126,7 @@ export const CreatePostModal: React.FC = () => {
         pollQuestion: isBallot ? pollQuestion.trim() : undefined,
         pollOptions: isBallot ? pollOptions.map(option => option.trim()) : undefined,
         pollDurationDays: isBallot ? pollDurationDays : undefined,
+        ratingSubjectId: postType === 'rating' ? ratingSubjectId : undefined,
       });
       if (!saved) {
         setError('Your post was not published. Your draft is still here; please try again.');
@@ -171,7 +180,7 @@ export const CreatePostModal: React.FC = () => {
             id="post-category"
             required
             value={selectedPhalanxId}
-            onChange={(e) => setSelectedPhalanxId(e.target.value)}
+            onChange={(e) => { setSelectedPhalanxId(e.target.value); setRatingSubjectId(''); }}
             className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0055a2]"
           >
             {phalanxes.map(ph => (
@@ -183,7 +192,7 @@ export const CreatePostModal: React.FC = () => {
         </div>
 
         {/* Post Type Selector Tabs */}
-        <div className="flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+        <div className="flex flex-wrap rounded-xl bg-slate-100 p-1 border border-slate-200">
           <button
             type="button"
             onClick={() => setPostType('text')}
@@ -214,6 +223,19 @@ export const CreatePostModal: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setPostType('rating');
+              if (!matchingSubjects.length && ratingSubjects.length) {
+                setSelectedPhalanxId(ratingSubjects[0].categoryId);
+                setRatingSubjectId('');
+              }
+            }}
+            className={`flex-1 py-1.5 text-xs font-bold rounded-lg ${postType === 'rating' ? 'bg-white text-[#0055a2] shadow-xs' : 'text-slate-600'}`}
+          >
+            Rating
+          </button>
+          <button
+            type="button"
             onClick={() => setPostType('image')}
             className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1 transition-all ${
               postType === 'image' ? 'bg-white text-[#0055a2] shadow-xs' : 'text-slate-600'
@@ -235,6 +257,17 @@ export const CreatePostModal: React.FC = () => {
           className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0055a2]"
           required
         />
+
+        {postType === 'rating' && <label className="block text-xs font-semibold text-slate-700">
+          Rating subject
+          <select aria-label="Rating subject" required value={ratingSubjectId} onChange={event => setRatingSubjectId(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+            <option value="">Choose a subject</option>
+            {matchingSubjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+          </select>
+          <span className="mt-1 block font-normal text-slate-600">{matchingSubjects.length
+            ? 'Each subject has one shared 1–5 score across topics.'
+            : 'No rating subjects in this category. Try Parking or Dining & Housing.'}</span>
+        </label>}
 
         {/* Poll Options */}
         {isBallot && (
