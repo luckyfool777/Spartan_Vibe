@@ -42,18 +42,19 @@ The API independently checks accounts, authorship, poll deadlines, option member
 - Discussion, image-URL, Poll, and two-choice Battle creation. Title and ballot question can differ. Cancel discards the draft.
 - Rating topics link to a fixed subject. A student's 1–5 score is shared across topics for that subject.
 - Category rating rankings sort by average score, then rating count, and exclude unrated subjects.
+- Guests can browse, search, filter, and open shared topics in read-only mode.
 - Independent accounts, persistent shared posts, one poll vote per account, vote replacement, closed-poll results.
 - Top-level comments and one level of replies. Authors can edit and delete their own items. Deleting a top-level comment removes its replies.
 - Account-specific saved posts and explicitly selected category interests.
 - Profile display name, bio, and avatar initial editing.
 - Profiles show join date and published topics. Closing a regular account revokes its sessions and anonymizes its retained posts and comments.
-- Basic report submission saved to the database (report management is a later milestone).
+- Reports for posts and comments, plus a private moderator queue for reviewing, dismissing, or hiding content.
 - Search, separate category/content filters, Popular, This week, For you, newest, and upvote sorting. Topic links and filters use the URL.
 - Loading/error/retry feedback; failed writes retain form inputs.
 
 ## Planned / incomplete
 
-Next work includes guest read-only browsing, staff report management, author post editing, file uploads, and a production mail adapter.
+Next work includes author post editing, file uploads, staff controls for categories and archives, and a production mail adapter.
 
 Rating subjects come from the local Dining & Housing and Parking catalog. Catalog creation and merging are planned. **Popular** and **This week** count distinct accounts that vote, rate, or comment on a topic. Weekly ordering uses activity in the past seven days regardless of publication date, with newer topics first on ties. **For you** alternates interests (weekly order) and overall popularity, and skips repeated topics.
 

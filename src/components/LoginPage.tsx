@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { AlertCircle, Lock, ShieldCheck, User } from 'lucide-react';
 import { api } from '../api';
+import { navigate } from '../lib/navigation';
 
 export const LoginPage: React.FC = () => {
   const { login, register } = useApp();
@@ -157,6 +158,9 @@ export const LoginPage: React.FC = () => {
         {!isRegistering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRecovering(value => !value); setErrorMessage(''); setNotice(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           {isRecovering ? 'Back to sign in' : 'Forgot password?'}
         </button>}
+        <button type="button" disabled={isSubmitting} onClick={() => navigate({ tab: 'feed', view: null })} className="w-full text-xs font-bold text-[#0055a2] hover:underline">
+          Browse as guest
+        </button>
 
         <p className="text-[10px] text-center text-slate-400 border-t border-slate-100 pt-3">
           These are Spartan Vibe accounts. This app does not connect to SJSU authentication or verify student enrollment.

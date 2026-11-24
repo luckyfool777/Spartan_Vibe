@@ -110,6 +110,7 @@ export interface UserProfile {
   email?: string;
   emailVerified?: boolean;
   canParticipate?: boolean;
+  canModerate?: boolean;
   joinedAt?: string;
   bio?: string;
   username: string;
@@ -121,6 +122,21 @@ export interface UserProfile {
   shieldCount: number;
   joinedPhalanxes: string[];
   savedPostIds: string[];
+}
+
+export interface ModerationReport {
+  id: string;
+  postId: string;
+  commentId: string | null;
+  reason: string;
+  details: string;
+  excerpt: string;
+  status: 'pending' | 'dismissed' | 'hidden';
+  createdAt: string;
+  reviewedAt: string | null;
+  note: string | null;
+  reporterName: string;
+  reviewerName: string | null;
 }
 
 export interface CreatePostInput {

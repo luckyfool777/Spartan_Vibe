@@ -9,7 +9,7 @@ export function RatingSummary({ rating }: { rating: TopicRating }) {
 }
 
 export function RatingWidget({ postId, rating }: { postId: string; rating: TopicRating }) {
-  const { ratePost } = useApp();
+  const { ratePost, isAuthenticated } = useApp();
   const [draft, setDraft] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const score = draft ?? rating.userScore;
@@ -29,7 +29,7 @@ export function RatingWidget({ postId, rating }: { postId: string; rating: Topic
     <h3 className="text-sm font-semibold">{rating.name}</h3>
     <RatingSummary rating={rating} />
     {rating.userScore !== null && <p className="text-xs font-semibold text-[#0055a2]">Your rating: {rating.userScore}/5</p>}
-    <form onSubmit={submit} className="space-y-2">
+    {isAuthenticated && <form onSubmit={submit} className="space-y-2">
       <label className="block text-xs font-semibold">
         Rate this subject
         <select aria-label="Rate this subject" value={score ?? ''} onChange={event => setDraft(Number(event.target.value))} disabled={pending} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2">
@@ -44,6 +44,6 @@ export function RatingWidget({ postId, rating }: { postId: string; rating: Topic
       <button type="submit" disabled={pending || score === null || score === rating.userScore} className="rounded-full bg-[#0055a2] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
         {pending ? 'Saving…' : 'Save rating'}
       </button>
-    </form>
+    </form>}
   </section>;
 }

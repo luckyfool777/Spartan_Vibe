@@ -17,6 +17,7 @@ import { Shield, X } from 'lucide-react';
 import { navigate, NAVIGATION_EVENT, params } from './lib/navigation';
 import { orderFeed } from './lib/feed';
 import { RatingRankings } from './components/RatingRankings';
+import { ModerationTab } from './components/ModerationTab';
 
 const MainApp: React.FC = () => {
   const {
@@ -39,7 +40,7 @@ const MainApp: React.FC = () => {
 
   const readTab = (): MobileTab => {
     const tab = params().get('tab');
-    return ['feed', 'polls', 'communities', 'profile', 'rankings'].includes(tab || '') ? tab as MobileTab : 'feed';
+    return ['feed', 'polls', 'communities', 'profile', 'rankings', 'moderation'].includes(tab || '') ? tab as MobileTab : 'feed';
   };
   const [activeTab, updateActiveTab] = useState<MobileTab>(readTab);
   const [contentType, setContentType] = useState(() => params().get('type') || 'all');
@@ -57,8 +58,10 @@ const MainApp: React.FC = () => {
   }
   if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
 
-  // If user is not authenticated, show the phone-optimized Login Page
-  if (!isAuthenticated) {
+  const guestBrowsing = params().get('view') !== 'login' && (
+    Boolean(params().get('tab')) || Boolean(params().get('post')) || location.hash.startsWith('#post-')
+  );
+  if (!isAuthenticated && !guestBrowsing) {
     return (
       <div className="min-h-screen bg-[#f4f7fb]">
         {loadError && <div role="alert" className="p-3 text-center text-sm text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline">Retry</button></div>}
@@ -70,6 +73,10 @@ const MainApp: React.FC = () => {
   if (user.canParticipate === false) {
     return <><ActivateAccount onSignOut={logout} /><ToastContainer /></>;
   }
+  const openAccount = () => {
+    if (isAuthenticated) setActiveTab('profile');
+    else navigate({ view: 'login' });
+  };
 
   // Filter posts based on active tab and filters
   const filterSubject = activeTab === 'feed' ? params().get('subject') : null;
@@ -112,7 +119,7 @@ const MainApp: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#f4f7fb] text-slate-800 flex flex-col font-sans antialiased">
       {/* Phone Header */}
-      <Header onOpenProfile={() => setActiveTab('profile')} />
+      <Header onOpenProfile={openAccount} />
 
       {/* Main Container max-w-md for phone optimization */}
       <main className="flex-1 max-w-2xl mx-auto w-full px-3 py-3">
@@ -180,12 +187,15 @@ const MainApp: React.FC = () => {
               setActiveTab('feed');
             }}
           />
-        ) : activeTab === 'rankings' ? <RatingRankings /> : activeTab === 'profile' ? (
+        ) : activeTab === 'rankings' ? <RatingRankings /> : activeTab === 'moderation' ? (
+          user.canModerate ? <ModerationTab /> : <p role="status" className="p-4 text-sm">Moderator access is required.</p>
+        ) : activeTab === 'profile' && isAuthenticated ? (
           params().get('profile') ? <PublicProfileTab key={params().get('profile')} username={params().get('profile')!} /> : <ProfileTab />
         ) : (
           /* Feed & Polls View */
           <div className="space-y-3 pb-24">
             {activeTab === 'feed' && <button onClick={() => setActiveTab('rankings')} className="rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs font-bold text-[#0055a2]">Rating rankings</button>}
+            {activeTab === 'feed' && user.canModerate && <button onClick={() => setActiveTab('moderation')} className="ml-2 rounded-lg border border-blue-100 bg-white px-3 py-2 text-xs font-bold text-[#0055a2]">Moderation</button>}
             {filterSubject && <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-100 bg-white p-3 text-xs">
               <span>Rating topics for {subject?.name || 'this subject'}</span>
               <button onClick={() => navigate({ subject: null })} className="font-semibold text-[#0055a2] underline">Show all subjects</button>
@@ -243,10 +253,10 @@ const MainApp: React.FC = () => {
                   Be the first Spartan to share something in this feed.
                 </p>
                 <button
-                  onClick={() => openCreatePost('text')}
+                  onClick={() => isAuthenticated ? openCreatePost('text') : openAccount()}
                   className="px-4 py-2 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white font-bold text-xs"
                 >
-                  Create Post
+                  {isAuthenticated ? 'Create Post' : 'Sign in to post'}
                 </button>
               </div>
             )}
@@ -257,8 +267,10 @@ const MainApp: React.FC = () => {
       {/* Mobile Bottom Navigation */}
       <BottomNav
         activeTab={activeTab}
+        signedIn={isAuthenticated}
         onSelectTab={(tab) => {
-          setActiveTab(tab);
+          if (tab === 'profile') openAccount();
+          else setActiveTab(tab);
         }}
         openCreate={() => openCreatePost('text')}
       />

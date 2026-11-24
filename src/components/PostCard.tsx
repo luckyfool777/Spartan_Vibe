@@ -17,6 +17,7 @@ import { UserAvatar } from './UserAvatar';
 import { relativeTime } from '../lib/format';
 import { navigate } from '../lib/navigation';
 import { RatingSummary, RatingWidget } from './RatingWidget';
+import { ReportForm } from './ReportForm';
 
 interface PostCardProps {
   post: Post;
@@ -32,12 +33,9 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
     deletePost,
     user,
     showToast,
-    reportPost,
+    isAuthenticated,
   } = useApp();
   const [reportOpen, setReportOpen] = useState(false);
-  const [reason, setReason] = useState('Spam');
-  const [details, setDetails] = useState('');
-  const [reportPending, setReportPending] = useState(false);
 
   const authorName = post.author.displayName || post.author.username || 'Spartan';
   const isAuthor = post.author.username === user.username;
@@ -90,7 +88,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
                   {post?.phalanxName || 's/SJSU_Campus'}
                 </button>
                 <span className="text-slate-300">•</span>
-                {post.author.username.startsWith('deleted-') ? <span className="text-[11px] text-slate-500">Deleted user</span> :
+                {!isAuthenticated || post.author.username.startsWith('deleted-') ? <span className="text-[11px] text-slate-500">{authorName}</span> :
                   <button type="button" className="text-slate-700 font-bold truncate text-[11px] hover:underline" onClick={event => {
                     event.stopPropagation();
                     navigate({ tab: 'profile', profile: isAuthor ? null : post.author.username, post: null });
@@ -219,7 +217,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           className="flex items-center justify-between gap-1 pt-2.5 border-t border-slate-100 text-xs text-slate-500"
         >
           {/* Vote Pill */}
-          <div className="flex items-center bg-slate-100/80 border border-slate-200 rounded-full px-1 py-0.5">
+          {isAuthenticated && <div className="flex items-center bg-slate-100/80 border border-slate-200 rounded-full px-1 py-0.5">
             <button
               onClick={() => votePost(post.id, 1)}
               className={`p-1 rounded-full transition-colors ${
@@ -249,7 +247,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             >
               <ArrowBigDown className={`w-4 h-4 ${post.userVote === -1 ? 'fill-rose-600' : ''}`} />
             </button>
-          </div>
+          </div>}
 
           {/* Comment Button */}
           <button
@@ -260,7 +258,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             <span>{post.commentCount}</span>
           </button>
 
-          <button onClick={() => setReportOpen(value => !value)} aria-label="Report post" className="p-2 rounded-full text-slate-400 hover:text-rose-600"><Flag className="w-3.5 h-3.5" /></button>
+          {isAuthenticated && <button onClick={() => setReportOpen(value => !value)} aria-label="Report post" className="p-2 rounded-full text-slate-400 hover:text-rose-600"><Flag className="w-3.5 h-3.5" /></button>}
 
           {/* Share */}
           <button
@@ -272,7 +270,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           </button>
 
           {/* Bookmark */}
-          <button
+          {isAuthenticated && <button
             onClick={() => toggleSavePost(post.id)}
             className={`p-2 rounded-full hover:bg-slate-100 transition-colors ${
               isSaved ? 'text-[#0055a2]' : 'text-slate-400 hover:text-[#0055a2]'
@@ -280,7 +278,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             title="Save"
           >
             <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-[#0055a2]' : ''}`} />
-          </button>
+          </button>}
 
           {/* Delete (if author) */}
           {isAuthor && (
@@ -293,17 +291,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
             </button>
           )}
         </div>
-        {reportOpen && <form onClick={event => event.stopPropagation()} onSubmit={async event => {
-          event.preventDefault();
-          if (reportPending) return;
-          setReportPending(true);
-          try { if (await reportPost(post.id, reason, details)) { setReportOpen(false); setDetails(''); } }
-          finally { setReportPending(false); }
-        }} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
-          <label className="block text-xs font-bold">Report reason<select aria-label="Report reason" value={reason} onChange={event => setReason(event.target.value)} className="block w-full mt-1 rounded-lg border border-slate-200 p-2"><option>Spam</option><option>Harassment</option><option>Inappropriate content</option><option>Other</option></select></label>
-          <textarea aria-label="Report details" value={details} onChange={event => setDetails(event.target.value)} maxLength={1000} placeholder="Additional details (optional)" className="w-full rounded-lg border border-slate-200 p-2 text-xs" />
-          <div className="flex gap-2"><button type="submit" disabled={reportPending} className="rounded-full bg-[#0055a2] px-3 py-1.5 text-xs text-white disabled:opacity-50">{reportPending ? 'Sending…' : 'Submit report'}</button><button type="button" onClick={() => setReportOpen(false)} className="text-xs text-slate-500">Cancel</button></div>
-        </form>}
+        {isAuthenticated && reportOpen && <ReportForm postId={post.id} onClose={() => setReportOpen(false)} />}
       </div>
     </article>
   );

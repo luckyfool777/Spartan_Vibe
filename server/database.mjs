@@ -71,6 +71,7 @@ export function openDatabase(dataDir) {
       poll_question TEXT,
       ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle')),
       rating_subject_id TEXT REFERENCES rating_subjects(id) CHECK(rating_subject_id IS NULL OR type = 'text'),
+      hidden_at TEXT,
       is_closed INTEGER NOT NULL DEFAULT 0 CHECK(is_closed IN (0, 1))
     );
     CREATE TABLE IF NOT EXISTS ratings (
@@ -112,7 +113,8 @@ export function openDatabase(dataDir) {
       author_id TEXT NOT NULL REFERENCES users(id),
       parent_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
       content TEXT NOT NULL,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      hidden_at TEXT
     );
     CREATE TABLE IF NOT EXISTS comment_votes (
       comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
@@ -161,6 +163,10 @@ export function openDatabase(dataDir) {
   if (!postColumns.includes('rating_subject_id')) {
     db.exec("ALTER TABLE posts ADD COLUMN rating_subject_id TEXT REFERENCES rating_subjects(id) CHECK(rating_subject_id IS NULL OR type = 'text')");
   }
+  if (!postColumns.includes('hidden_at')) db.exec('ALTER TABLE posts ADD COLUMN hidden_at TEXT');
+  if (!db.prepare('PRAGMA table_info(comments)').all().some(column => column.name === 'hidden_at')) {
+    db.exec('ALTER TABLE comments ADD COLUMN hidden_at TEXT');
+  }
   db.exec('CREATE INDEX IF NOT EXISTS idx_posts_rating_subject ON posts(rating_subject_id)');
   if (!db.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'rules_accepted_at')) {
     db.exec('ALTER TABLE users ADD COLUMN rules_accepted_at TEXT');
@@ -179,6 +185,35 @@ export function openDatabase(dataDir) {
       UPDATE comments SET parent_id = threads.root_id
       FROM threads WHERE comments.id = threads.id AND threads.depth > 1;
       PRAGMA user_version = 3;
+    `));
+  }
+  if (db.prepare('PRAGMA user_version').get().user_version < 4) {
+    transaction(db, () => db.exec(`
+      CREATE TABLE moderation_reports (
+        id TEXT PRIMARY KEY,
+        post_id TEXT NOT NULL,
+        comment_id TEXT,
+        reporter_id TEXT NOT NULL REFERENCES users(id),
+        reason TEXT NOT NULL,
+        details TEXT NOT NULL,
+        excerpt TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'dismissed', 'hidden')),
+        reviewer_id TEXT REFERENCES users(id),
+        reviewed_at TEXT,
+        note TEXT
+      );
+      INSERT INTO moderation_reports (id, post_id, reporter_id, reason, details, excerpt, created_at)
+      SELECT r.id, r.post_id, r.reporter_id, r.reason, r.details, p.title, r.created_at
+      FROM reports r JOIN posts p ON p.id = r.post_id;
+      DROP TABLE reports;
+      ALTER TABLE moderation_reports RENAME TO reports;
+      CREATE UNIQUE INDEX idx_open_topic_report ON reports(post_id, reporter_id)
+        WHERE status = 'pending' AND comment_id IS NULL;
+      CREATE UNIQUE INDEX idx_open_comment_report ON reports(comment_id, reporter_id)
+        WHERE status = 'pending' AND comment_id IS NOT NULL;
+      CREATE INDEX idx_moderation_queue ON reports(status, created_at);
+      PRAGMA user_version = 4;
     `));
   }
   return db;

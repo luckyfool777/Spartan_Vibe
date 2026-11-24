@@ -11,7 +11,7 @@ interface PollWidgetProps {
 }
 
 export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = false, battle = false }) => {
-  const { votePoll, user } = useApp();
+  const { votePoll, user, isAuthenticated } = useApp();
   const radioGroupId = useId();
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(
     poll.userVotedOptionId || null
@@ -35,7 +35,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
   const hasVoted = Boolean(poll.userVotedOptionId);
   const deadline = Date.parse(poll.expiresAt);
   const isClosed = Boolean(poll.isClosed) || (Number.isFinite(deadline) && deadline <= now);
-  const showResults = hasVoted || isClosed;
+  const showResults = hasVoted || isClosed || !isAuthenticated;
   const deadlineLabel = Number.isFinite(deadline)
     ? new Date(deadline).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : poll.expiresAt;
@@ -84,7 +84,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
       )}
 
       {/* Options list */}
-      <fieldset disabled={isClosed || isSubmitting} className="space-y-2.5" aria-label={poll.question || 'Poll choices'}>
+      <fieldset disabled={isClosed || isSubmitting || !isAuthenticated} className="space-y-2.5" aria-label={poll.question || 'Poll choices'}>
         {poll.options.map((option) => {
           const isUserPick = poll.userVotedOptionId === option.id;
           const isSelected = selectedOptionId === option.id;

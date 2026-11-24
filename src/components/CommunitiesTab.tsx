@@ -7,7 +7,7 @@ interface CommunitiesTabProps {
 }
 
 export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunity }) => {
-  const { phalanxes, user, toggleJoinPhalanx } = useApp();
+  const { phalanxes, user, toggleJoinPhalanx, isAuthenticated } = useApp();
   const [pendingId, setPendingId] = useState<string | null>(null);
 
   return (
@@ -48,7 +48,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                {isAuthenticated && <button
                   type="button"
                   disabled={pendingId !== null}
                   onClick={async (e) => {
@@ -65,7 +65,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
                   }`}
                 >
                   {pendingId === ph.id ? 'Saving…' : isJoined ? 'Following' : 'Follow'}
-                </button>
+                </button>}
                 <ArrowRight className="w-4 h-4 text-slate-300" />
               </div>
             </div>

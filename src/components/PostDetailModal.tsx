@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext';
 import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
 import { relativeTime } from '../lib/format';
+import { navigate } from '../lib/navigation';
+import { ReportForm } from './ReportForm';
 import {
   ChevronLeft,
   X,
@@ -21,12 +23,13 @@ interface CommentItemProps {
 }
 
 const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 }) => {
-  const { voteComment, addComment, editComment, deleteComment, user } = useApp();
+  const { voteComment, addComment, editComment, deleteComment, user, isAuthenticated } = useApp();
   const [isReplying, setIsReplying] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
   const [editText, setEditText] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const isAuthor = user.username === comment.author.username;
 
   const handleEdit = async (event: React.FormEvent) => {
@@ -97,7 +100,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
           </div>
 
           {/* Vote & Reply Buttons */}
-          <div className="flex items-center gap-2.5 text-xs text-slate-400">
+          {isAuthenticated && <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-400">
             <div className="flex items-center gap-0.5 bg-slate-100 px-1.5 py-0.2 rounded-full border border-slate-200">
               <button
                 onClick={() => voteComment(postId, comment.id, 1)}
@@ -130,7 +133,9 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               <button type="button" disabled={isSending} onClick={() => { setEditText(comment.content); setIsReplying(false); setError(''); }} className="font-semibold text-[#0055a2]">Edit</button>
               <button type="button" disabled={isSending} onClick={handleDelete} className="font-semibold text-rose-700">Delete</button>
             </>}
-          </div>
+            <button type="button" onClick={() => setReportOpen(open => !open)} className="text-xs text-slate-600" aria-label={'Report comment by ' + commentAuthor}>Report</button>
+          </div>}
+          {isAuthenticated && reportOpen && <ReportForm postId={postId} commentId={comment.id} onClose={() => setReportOpen(false)} />}
 
           {editText !== null && (
             <form onSubmit={handleEdit} className="mt-2 space-y-2">
@@ -185,7 +190,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
 };
 
 export const PostDetailModal: React.FC = () => {
-  const { selectedPost, setSelectedPost, addComment, user } = useApp();
+  const { selectedPost, setSelectedPost, addComment, user, isAuthenticated } = useApp();
   const [commentText, setCommentText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
@@ -279,7 +284,7 @@ export const PostDetailModal: React.FC = () => {
       {/* Sticky Bottom Comment Bar (Phone Friendly) */}
       <div className="fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 p-2.5 shadow-lg">
         {error && <p role="alert" className="max-w-2xl mx-auto mb-2 text-xs text-rose-700">{error}</p>}
-        <form onSubmit={handleSendComment} className="max-w-2xl mx-auto flex items-center gap-2">
+        {isAuthenticated ? <form onSubmit={handleSendComment} className="max-w-2xl mx-auto flex items-center gap-2">
           <input
             type="text"
             required
@@ -299,7 +304,9 @@ export const PostDetailModal: React.FC = () => {
           >
             <Send className="w-4 h-4" />
           </button>
-        </form>
+        </form> : <div className="text-center">
+          <button onClick={() => navigate({ view: 'login', post: selectedPost.id })} className="rounded-full bg-[#0055a2] px-4 py-2 text-xs font-bold text-white">Sign in to participate</button>
+        </div>}
       </div>
     </div>
   );

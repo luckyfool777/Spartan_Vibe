@@ -66,7 +66,7 @@ async function noHorizontalOverflow(page, label) {
 }
 
 try {
-  api = await createApp({ dataDir });
+  api = await createApp({ dataDir, moderatorIds: ['demo-meron'] });
   await new Promise((resolve, reject) => {
     api.server.once('error', reject);
     api.server.listen(0, '127.0.0.1', resolve);
@@ -138,6 +138,12 @@ try {
 
   // Account B registers from the actual shared link and must see the same post.
   await b.goto(shareURL);
+  const guestDetail = b.getByRole('dialog', { name: 'Post details' });
+  await expect(guestDetail.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
+  await expect(guestDetail.getByRole('radio', { name: /MLK Library/ })).toBeDisabled();
+  await expect(guestDetail.getByLabel('Add a comment')).toHaveCount(0);
+  await expect(guestDetail.getByRole('button', { name: 'Report post', exact: true })).toHaveCount(0);
+  await guestDetail.getByRole('button', { name: 'Sign in to participate', exact: true }).click();
   await register(b, `testb_${suffix}`, 'Campus Voter');
   const detailB = b.getByRole('dialog', { name: 'Post details' });
   await expect(detailB.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
@@ -282,8 +288,34 @@ try {
   await expect(a.getByRole('heading', { name: 'Study break battle', exact: true })).toBeVisible();
   await expect(a.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
 
+  await a.getByRole('combobox', { name: 'Content type' }).selectOption('all');
+  await a.getByRole('heading', { name: title, exact: true, level: 2 }).click();
+  const reportDetail = a.getByRole('dialog', { name: 'Post details' });
+  await reportDetail.getByRole('button', { name: 'Report comment by Deleted user' }).click();
+  const reportForm = reportDetail.getByRole('form', { name: 'Report comment form' });
+  await reportForm.getByLabel('Report details').fill('Confirm this test report appears only in the moderator queue.');
+  await reportForm.getByRole('button', { name: 'Submit report' }).click();
+  await expect(reportForm).toHaveCount(0);
+  await expect(a.getByText('Report received', { exact: true })).toBeVisible();
+
+  await b.getByLabel('SJSU email or sample username').fill('meron');
+  await b.getByLabel('Password', { exact: true }).fill('SpartanDemo2026!');
+  await b.getByRole('button', { name: 'Sign In to Spartan Vibe', exact: true }).click();
+  await b.getByRole('button', { name: 'Moderation', exact: true }).click();
+  const queueItem = b.getByRole('article').filter({ hasText: 'Student Union works for me after class.' });
+  await expect(queueItem).toBeVisible();
+  await queueItem.getByLabel('Private review note').fill('Internal browser test note');
+  b.once('dialog', dialog => dialog.accept());
+  await queueItem.getByRole('button', { name: 'Hide content', exact: true }).click();
+  await expect(queueItem).toHaveCount(0);
+  await b.getByRole('button', { name: 'Reviewed reports', exact: true }).click();
+  await expect(b.getByText('Private note: Internal browser test note', { exact: true })).toBeVisible();
+  await a.reload();
+  await expect(reportDetail.getByText('Student Union works for me after class.', { exact: true })).toHaveCount(0);
+  await expect(reportDetail.getByText(/Internal browser test note/)).toHaveCount(0);
+
   assert.deepEqual(errors, [], 'No browser JavaScript errors');
-  console.log('Browser flow passed: registration, polling, comments, account closure, Battle, shared ratings, rankings, failure recovery, and mobile/desktop layouts.');
+  console.log('Browser flow passed: guest links, registration, polling, comments, moderation, Battle, shared ratings, rankings, and mobile/desktop layouts.');
   console.log(`Isolated test database: ${dataDir}`);
 } finally {
   await browser?.close();

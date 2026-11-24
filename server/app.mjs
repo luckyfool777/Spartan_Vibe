@@ -7,6 +7,7 @@ import { checkPassword, hashPassword, issueSession, revokeSession, sessionUserId
 import { AccountError, createAccountService } from './account-tokens.mjs';
 import { createLocalMailService } from './mail.mjs';
 import { createRatings } from './ratings.mjs';
+import { createModeration, visibleComment } from './moderation.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
@@ -78,10 +79,13 @@ export async function createApp({
   now = Date.now,
   appUrl = process.env.PUBLIC_APP_URL || 'http://localhost:3000/',
   mailService = createLocalMailService(dataDir),
+  moderatorIds = process.env.LOCAL_MODERATOR === 'meron' ? ['demo-meron'] : [],
 } = {}) {
   const db = openDatabase(dataDir);
   await seedDatabase(db, now());
   const ratings = createRatings(db, now);
+  const moderation = createModeration(db, now);
+  const moderators = new Set(moderatorIds);
   const accounts = createAccountService({ db, mailService, now, appUrl });
   const fallbackPasswordHash = await hashPassword(randomUUID());
   const loginAttempts = new Map();
@@ -96,6 +100,7 @@ export async function createApp({
       email: row.email,
       emailVerified: Boolean(row.email_verified),
       canParticipate: row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
+      canModerate: moderators.has(row.id),
       joinedAt: row.created_at,
       avatar: row.avatar,
       bio: row.bio,
@@ -123,9 +128,10 @@ export async function createApp({
   }
 
   function readPost(postId, viewerId) {
-    const row = db.prepare('SELECT p.*, c.name AS category_name FROM posts p JOIN categories c ON p.category_id = c.id WHERE p.id = ?').get(postId);
+    const row = db.prepare('SELECT p.*, c.name AS category_name FROM posts p JOIN categories c ON p.category_id = c.id WHERE p.id = ? AND p.hidden_at IS NULL').get(postId);
     requireValue(row, 'Post not found.', 404, 'POST_NOT_FOUND');
-    const commentRows = db.prepare('SELECT * FROM comments WHERE post_id = ? ORDER BY created_at, id').all(postId);
+    const commentRows = db.prepare(`SELECT c.* FROM comments c LEFT JOIN comments parent ON parent.id = c.parent_id
+      WHERE c.post_id = ? AND ${visibleComment} ORDER BY c.created_at, c.id`).all(postId);
     const commentMap = new Map(commentRows.map(comment => [comment.id, {
       id: comment.id,
       postId,
@@ -209,9 +215,15 @@ export async function createApp({
   }
 
   function assertPost(postId) {
-    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId);
+    const row = db.prepare('SELECT * FROM posts WHERE id = ? AND hidden_at IS NULL').get(postId);
     requireValue(row, 'Post not found.', 404, 'POST_NOT_FOUND');
     return row;
+  }
+
+  function readBrowseData(viewerId) {
+    const posts = db.prepare('SELECT id FROM posts WHERE hidden_at IS NULL ORDER BY created_at DESC, id')
+      .all().map(row => readPost(row.id, viewerId));
+    return { posts, phalanxes: readCategories(viewerId), ratingSubjects: ratings.list() };
   }
 
   function throttleLogin(request, username) {
@@ -229,13 +241,15 @@ export async function createApp({
 
   const server = createServer(async (request, response) => {
     try {
-      const path = new URL(request.url, 'http://localhost').pathname;
+      const url = new URL(request.url, 'http://localhost');
+      const path = url.pathname;
       const method = request.method;
       if (!path.startsWith('/api/')) throw new ApiError(404, 'Endpoint not found.');
       if (!['GET', 'HEAD'].includes(method)) checkOrigin(request);
       const userId = sessionUserId(db, request, now());
       if (method === 'GET' && path === '/api/health') return send(response, 200, { ok: true, storage: 'sqlite' });
       if (method === 'GET' && path === '/api/session') return send(response, 200, { user: userId ? readUser(userId) : null });
+      if (method === 'GET' && path === '/api/browse') return send(response, 200, readBrowseData(null));
 
       if (method === 'POST' && path === '/api/auth/register') {
         const body = await readJson(request);
@@ -324,17 +338,34 @@ export async function createApp({
       }
       requireValue(viewer?.canParticipate, 'Verify your email and accept the community rules to continue.', 403, 'ACTIVATION_REQUIRED');
 
+      const reviewMatch = path.match(/^\/api\/moderation\/reports\/([^/]+)$/);
+      if (path === '/api/moderation/reports' || reviewMatch) {
+        requireValue(moderators.has(userId), 'Moderator access is required.', 403, 'FORBIDDEN');
+        if (method === 'GET' && !reviewMatch) {
+          const status = url.searchParams.get('status') || 'pending';
+          requireValue(['pending', 'resolved'].includes(status), 'Choose a valid queue status.');
+          return send(response, 200, { reports: moderation.queue(status) });
+        }
+        if (method === 'PATCH' && reviewMatch) {
+          const body = await readJson(request);
+          requireValue(sessionUserId(db, request, now()) === userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+          requireValue(['dismiss', 'hide'].includes(body.decision), 'Choose a review decision.');
+          const note = text(body.note, 'Moderator note', 1000, false);
+          requireValue(moderation.review(reviewMatch[1], userId, body.decision, note), 'Report is missing or already reviewed.', 409, 'REPORT_NOT_OPEN');
+          return send(response, 200, { ok: true });
+        }
+      }
+
       const profileMatch = path.match(/^\/api\/profiles\/([a-z0-9_]{3,24})$/);
       if (method === 'GET' && profileMatch) {
         const profile = db.prepare('SELECT id, display_name, avatar, created_at FROM users WHERE username = ? AND deleted_at IS NULL').get(profileMatch[1]);
         requireValue(profile, 'Profile not found.', 404);
-        const topics = db.prepare('SELECT id, title, created_at AS createdAt FROM posts WHERE author_id = ? ORDER BY created_at DESC, id').all(profile.id);
+        const topics = db.prepare('SELECT id, title, created_at AS createdAt FROM posts WHERE author_id = ? AND hidden_at IS NULL ORDER BY created_at DESC, id').all(profile.id);
         return send(response, 200, { profile: { displayName: profile.display_name, avatar: profile.avatar, joinedAt: profile.created_at, topics } });
       }
 
       if (method === 'GET' && path === '/api/state') {
-        const posts = db.prepare('SELECT id FROM posts ORDER BY created_at DESC, id').all().map(row => readPost(row.id, userId));
-        return send(response, 200, { posts, phalanxes: readCategories(userId), ratingSubjects: ratings.list(), user: viewer });
+        return send(response, 200, { ...readBrowseData(userId), user: viewer });
       }
 
       if (method === 'PATCH' && path === '/api/profile') {
@@ -409,6 +440,12 @@ export async function createApp({
       if (postMatch) {
         const [, postId, action] = postMatch;
         const post = assertPost(postId);
+        const readPostInput = async () => {
+          const body = await readJson(request);
+          requireValue(sessionUserId(db, request, now()) === userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+          assertPost(postId);
+          return body;
+        };
         if (method === 'GET' && !action) return send(response, 200, { post: readPost(postId, userId) });
         if (method === 'DELETE' && !action) {
           requireValue(post.author_id === userId, 'Only the author can delete this post.', 403, 'FORBIDDEN');
@@ -417,7 +454,7 @@ export async function createApp({
         }
 
         if (method === 'PUT' && action === 'poll-vote') {
-          const body = await readJson(request);
+          const body = await readPostInput();
           requireValue(post.type === 'poll', 'This post is not a poll.');
           requireValue(!post.is_closed && Date.parse(post.expires_at) > now(), 'This poll is closed.', 409, 'POLL_CLOSED');
           requireValue(typeof body.optionId === 'string' && db.prepare('SELECT 1 FROM poll_options WHERE id = ? AND post_id = ?').get(body.optionId, postId), 'Choose a valid poll option.');
@@ -434,18 +471,15 @@ export async function createApp({
         }
 
         if (method === 'PUT' && action === 'rating') {
-          const { score } = await readJson(request);
-          requireValue(sessionUserId(db, request, now()) === userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
+          const { score } = await readPostInput();
           requireValue(post.rating_subject_id, 'This topic does not have a rating subject.');
           requireValue(Number.isInteger(score) && score >= 1 && score <= 5, 'Choose a whole score from 1 to 5.');
-          // The topic can have been removed while the request body was arriving.
-          assertPost(postId);
           ratings.save(post.rating_subject_id, postId, userId, score);
           return send(response, 200, { post: readPost(postId, userId), ratingSubjects: ratings.list() });
         }
 
         if (method === 'PUT' && action === 'vote') {
-          const body = await readJson(request);
+          const body = await readPostInput();
           requireValue([-1, 0, 1].includes(body.direction), 'Choose a valid post vote.');
           if (body.direction === 0) db.prepare('DELETE FROM post_votes WHERE post_id = ? AND user_id = ?').run(postId, userId);
           else db.prepare(`INSERT INTO post_votes (post_id, user_id, direction) VALUES (?, ?, ?)
@@ -454,11 +488,11 @@ export async function createApp({
         }
 
         if (method === 'POST' && action === 'comments') {
-          const body = await readJson(request);
+          const body = await readPostInput();
           const content = text(body.content, 'Comment', 2000);
           const parentId = body.parentId ?? null;
           if (parentId !== null) {
-            const parent = typeof parentId === 'string' && db.prepare('SELECT parent_id FROM comments WHERE id = ? AND post_id = ?').get(parentId, postId);
+            const parent = typeof parentId === 'string' && moderation.readComment(postId, parentId);
             requireValue(parent, 'Reply to a comment on this post.');
             requireValue(parent.parent_id === null, 'You can only reply to a top-level comment.');
           }
@@ -473,8 +507,8 @@ export async function createApp({
         const commentMatch = action?.match(/^comments\/([^/]+)$/);
         if (commentMatch && (method === 'PATCH' || method === 'DELETE')) {
           const commentId = commentMatch[1];
-          const body = method === 'PATCH' ? await readJson(request) : null;
-          const comment = db.prepare('SELECT author_id FROM comments WHERE id = ? AND post_id = ?').get(commentId, postId);
+          const body = method === 'PATCH' ? await readPostInput() : null;
+          const comment = moderation.readComment(postId, commentId);
           requireValue(comment, 'Comment not found.', 404);
           requireValue(comment.author_id === userId, 'Only the author can change this comment.', 403, 'FORBIDDEN');
           if (body) {
@@ -483,10 +517,7 @@ export async function createApp({
           } else {
             transaction(db, () => {
               db.prepare('DELETE FROM comments WHERE id = ?').run(commentId);
-              db.prepare("DELETE FROM participation WHERE post_id = ? AND kind = 'comment'").run(postId);
-              db.prepare(`INSERT INTO participation (post_id, user_id, kind, last_at)
-                SELECT post_id, author_id, 'comment', MAX(created_at)
-                FROM comments WHERE post_id = ? GROUP BY author_id`).run(postId);
+              moderation.syncCommentParticipation(postId);
             });
           }
           return send(response, 200, { post: readPost(postId, userId) });
@@ -495,8 +526,8 @@ export async function createApp({
         const commentVoteMatch = action?.match(/^comments\/([^/]+)\/vote$/);
         if (method === 'PUT' && commentVoteMatch) {
           const commentId = commentVoteMatch[1];
-          const body = await readJson(request);
-          requireValue(db.prepare('SELECT 1 FROM comments WHERE id = ? AND post_id = ?').get(commentId, postId), 'Comment not found.', 404);
+          const body = await readPostInput();
+          requireValue(moderation.readComment(postId, commentId), 'Comment not found.', 404);
           requireValue([-1, 0, 1].includes(body.direction), 'Choose a valid comment vote.');
           if (body.direction === 0) db.prepare('DELETE FROM comment_votes WHERE comment_id = ? AND user_id = ?').run(commentId, userId);
           else db.prepare(`INSERT INTO comment_votes (comment_id, user_id, direction) VALUES (?, ?, ?)
@@ -505,7 +536,7 @@ export async function createApp({
         }
 
         if (method === 'PUT' && action === 'saved') {
-          const body = await readJson(request);
+          const body = await readPostInput();
           requireValue(typeof body.saved === 'boolean', 'Saved must be true or false.');
           if (body.saved) db.prepare('INSERT OR IGNORE INTO saved_posts (user_id, post_id) VALUES (?, ?)').run(userId, postId);
           else db.prepare('DELETE FROM saved_posts WHERE user_id = ? AND post_id = ?').run(userId, postId);
@@ -513,13 +544,13 @@ export async function createApp({
         }
 
         if (method === 'POST' && action === 'reports') {
-          const body = await readJson(request);
+          const body = await readPostInput();
           const reason = text(body.reason, 'Report reason', 80);
           const details = text(body.details, 'Report details', 2000, false);
-          db.prepare(`INSERT INTO reports (id, post_id, reporter_id, reason, details, created_at) VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(post_id, reporter_id) DO UPDATE SET reason = excluded.reason, details = excluded.details`)
-            .run(randomUUID(), postId, userId, reason, details, new Date(now()).toISOString());
-          return send(response, 201, { ok: true });
+          const comment = typeof body.commentId === 'string' ? moderation.readComment(postId, body.commentId) : null;
+          requireValue(body.commentId === undefined || comment, 'Comment not found.', 404);
+          const created = moderation.report(post, comment, userId, reason, details);
+          return send(response, created ? 201 : 200, { ok: true, duplicate: !created });
         }
       }
 

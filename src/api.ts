@@ -1,4 +1,4 @@
-import type { CreatePostInput, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
+import type { CreatePostInput, ModerationReport, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -48,6 +48,7 @@ export interface PublicProfile {
 export const api = {
   session: () => request<{ user: UserProfile | null }>('/session'),
   state: () => request<AppState>('/state'),
+  browse: () => request<Omit<AppState, 'user'>>('/browse'),
   login: (email: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { email, password }),
   register: (input: RegisterInput) => request<{ user: UserProfile }>('/auth/register', 'POST', input),
   logout: () => request('/auth/logout', 'POST', {}),
@@ -69,5 +70,7 @@ export const api = {
   savePost: (id: string, saved: boolean) => request<{ user: UserProfile }>(`/posts/${encodeURIComponent(id)}/saved`, 'PUT', { saved }),
   interests: (categoryIds: string[]) => request<{ user: UserProfile }>('/interests', 'PUT', { categoryIds }),
   profile: (input: { displayName: string; bio?: string; avatar?: string }) => request<{ user: UserProfile }>('/profile', 'PATCH', input),
-  report: (id: string, reason: string, details?: string) => request(`/posts/${encodeURIComponent(id)}/reports`, 'POST', { reason, details }),
+  report: (id: string, reason: string, details?: string, commentId?: string) => request(`/posts/${encodeURIComponent(id)}/reports`, 'POST', { reason, details, commentId }),
+  reportQueue: (status: 'pending' | 'resolved') => request<{ reports: ModerationReport[] }>('/moderation/reports?status=' + status),
+  reviewReport: (id: string, decision: 'hide' | 'dismiss', note: string) => request('/moderation/reports/' + encodeURIComponent(id), 'PATCH', { decision, note }),
 };

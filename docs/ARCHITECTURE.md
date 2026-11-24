@@ -28,7 +28,7 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 | 评论及回复 | `comments`、`comment_votes` | 评论归属帖子；回复须属于同一帖子，嵌套有限 |
 | 收藏 | `saved_posts` | 每账号每帖唯一 |
 | 参与基础数据 | `participation` | 每账号、帖子、参与类型记录最近有效参与时间 |
-| 举报 | `reports` | 每账号每帖一条；保存原因、说明、pending 状态；管理后续 |
+| 举报 | `reports` | 同账号同内容最多一条未处理举报。已审保留决定、时间、审核员和内部备注 |
 
 Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题的同一对象共享平均分和人数。评分投稿的真实话题参与记录用于全站和周榜，与同话题的评论和投票通过账号去重。目录由本地固定样例提供。
 
@@ -51,6 +51,7 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 | GET | `/api/session` | 当前会话，无会话时 user 为 null |
 | POST | `/api/auth/register`、`/api/auth/login`、`/api/auth/logout` | 应用账号和会话 |
 | GET | `/api/state` | 当前账号看到的共享帖子、分区、个人状态 |
+| GET | `/api/browse` | 访客可读的帖子、分区和评分汇总 |
 | GET / POST / DELETE | `/api/posts/:id` / `/api/posts` / `/api/posts/:id` | 读取、创建、作者删除 |
 | PUT | `/api/posts/:id/poll-vote` | 幂等地设置当前选项 |
 | PUT | `/api/posts/:id/rating` | 幂等地设置对象的 1–5 整数评分 |
@@ -60,7 +61,8 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 | PUT | `/api/posts/:id/saved` | 幂等设置收藏布尔值 |
 | PUT | `/api/interests` | 设置当前账号主动兴趣分区列表 |
 | PATCH | `/api/profile` | 更新当前账号显示名称、简介和头像字符 |
-| POST | `/api/posts/:id/reports` | 保存举报 |
+| POST | `/api/posts/:id/reports` | 举报话题或该话题下的评论 |
+| GET / PATCH | `/api/moderation/reports` / `/api/moderation/reports/:id` | 审核员读取队列、隐藏或驳回 |
 
 成功返回结构化 JSON。失败返回 `{ error, code? }`。未登录 401、越权或尚未激活 403、不存在 404、关闭投票或冲突 409。邮件模块默认把链接写入私有 outbox，验证和重置使用 POST 消费链接。
 

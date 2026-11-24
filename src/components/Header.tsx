@@ -8,7 +8,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
-  const { user, searchQuery, setSearchQuery, setActivePhalanxId } = useApp();
+  const { user, searchQuery, setSearchQuery, setActivePhalanxId, isAuthenticated } = useApp();
   const [showSearch, setShowSearch] = useState(false);
 
   return (
@@ -85,14 +85,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
                 <Search className="w-4 h-4" />
               </button>
 
-              <button
+              {isAuthenticated ? <button
                 onClick={onOpenProfile}
                 className="flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-slate-100/80 hover:bg-blue-50 border border-slate-200 text-[#0055a2] text-xs font-bold transition-colors"
                 title={`Logged in as ${user?.displayName || 'Spartan'}. Tap to view profile or switch user.`}
               >
                 <UserAvatar name={user?.displayName || 'S'} size="xs" />
                 <span className="text-[11px] font-bold max-w-20 truncate">{user.displayName}</span>
-              </button>
+              </button> : <button onClick={onOpenProfile} className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0055a2]">Sign in</button>}
             </div>
           </>
         )}

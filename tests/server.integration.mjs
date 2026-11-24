@@ -12,7 +12,7 @@ test('persistent multi-user campus API', async t => {
   let app;
   let baseUrl;
   async function start() {
-    app = await createApp({ dataDir, now: () => timestamp });
+    app = await createApp({ dataDir, now: () => timestamp, moderatorIds: ['demo-meron'] });
     await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${app.server.address().port}`;
   }
@@ -49,6 +49,10 @@ test('persistent multi-user campus API', async t => {
       assert.deepEqual((await anonymous.request('/api/health')).data, { ok: true, storage: 'sqlite' });
       assert.equal((await anonymous.request('/api/session')).data.user, null);
       assert.equal((await anonymous.request('/api/state')).status, 401);
+      const browse = await anonymous.request('/api/browse');
+      assert.equal(browse.status, 200);
+      assert.ok(browse.data.posts.length > 0);
+      assert.deepEqual(Object.keys(browse.data).sort(), ['phalanxes', 'posts', 'ratingSubjects']);
       assert.equal((await anonymous.request('/api/posts', 'POST', {})).status, 401);
     });
 
@@ -345,6 +349,49 @@ test('persistent multi-user campus API', async t => {
       assert.equal(linked.average, 4);
       assert.equal((await alice.request(`/api/posts/${first.id}`, 'DELETE')).status, 200);
       assert.equal((await alice.request(`/api/posts/${second.id}`)).data.post.rating.ratingCount, 2, 'Deleting a discussion does not delete subject ratings');
+    });
+
+    await t.test('only moderators can review reports, and hidden content leaves public views', async () => {
+      const moderator = createClient();
+      const signingIn = await moderator.login('meron');
+      assert.equal(signingIn.data.user.canModerate, true);
+      const queue = '/api/moderation/reports';
+      assert.equal((await anonymous.request(queue)).status, 401);
+      assert.equal((await bob.request(queue)).status, 403);
+      const topic = (await alice.request('/api/posts', 'POST', { type: 'text', title: 'Reported topic', content: 'Topic details', phalanxId: 'sjsu_campus' })).data.post;
+      const path = `/api/posts/${topic.id}`;
+      const comment = (await bob.request(path + '/comments', 'POST', { content: 'Comment to review' })).data.post.comments[0];
+      const reply = (await alice.request(path + '/comments', 'POST', { content: 'Reply', parentId: comment.id })).data.post.comments[0].replies[0];
+      const report = { commentId: comment.id, reason: 'Spam', details: 'Review this comment' };
+      assert.equal((await anonymous.request(path + '/reports', 'POST', report)).status, 401);
+      assert.equal((await bob.request(path + '/reports', 'POST', { ...report, commentId: 'other' })).status, 404);
+      assert.equal((await alice.request(path + '/reports', 'POST', report)).status, 201);
+      assert.equal((await alice.request(path + '/reports', 'POST', { ...report, details: 'Duplicate' })).data.duplicate, true);
+      assert.equal((await alice.request(path + '/reports', 'POST', { reason: 'Other' })).status, 201);
+      const open = (await moderator.request(queue)).data.reports.filter(report => report.postId === topic.id);
+      assert.equal(open.length, 2);
+      const commentReport = open.find(report => report.commentId === comment.id);
+      const topicReport = open.find(report => report.commentId === null);
+      assert.equal(commentReport.details, 'Review this comment');
+      assert.equal((await bob.request(queue + '/' + commentReport.id, 'PATCH', { decision: 'hide' })).status, 403);
+      assert.equal((await moderator.request(queue + '/' + commentReport.id, 'PATCH', { decision: 'hide', note: 'Private review' })).status, 200);
+      assert.equal((await moderator.request(queue + '/' + commentReport.id, 'PATCH', { decision: 'hide' })).status, 409);
+      const afterComment = (await anonymous.request('/api/browse')).data.posts.find(post => post.id === topic.id);
+      assert.equal(afterComment.commentCount, 0);
+      assert.equal(afterComment.comments.length, 0);
+      assert.equal(afterComment.participantCount, 0);
+      assert.equal((await alice.request(path + '/comments/' + reply.id + '/vote', 'PUT', { direction: 1 })).status, 404);
+      const resolved = await moderator.request(queue + '?status=resolved');
+      assert.equal(resolved.data.reports.find(report => report.id === commentReport.id).note, 'Private review');
+      assert.ok(!JSON.stringify(await anonymous.request('/api/browse')).includes('Private review'));
+      assert.equal((await moderator.request(queue + '/' + topicReport.id, 'PATCH', { decision: 'dismiss' })).status, 200);
+      assert.equal((await alice.request(path + '/reports', 'POST', { reason: 'Other', details: 'New report after dismissal' })).status, 201);
+      const nextReport = (await moderator.request(queue)).data.reports.find(report => report.postId === topic.id);
+      assert.equal((await moderator.request(queue + '/' + nextReport.id, 'PATCH', { decision: 'hide' })).status, 200);
+      assert.equal((await alice.request(path)).status, 404);
+      assert.equal((await bob.request(path + '/comments', 'POST', { content: 'Hidden' })).status, 404);
+      assert.ok(!(await anonymous.request('/api/browse')).data.posts.some(post => post.id === topic.id));
+      assert.ok(!(await bob.request('/api/profiles/skye')).data.profile.topics.some(post => post.id === topic.id));
     });
 
     await t.test('delete enforces author ownership and removes dependent rows', async () => {

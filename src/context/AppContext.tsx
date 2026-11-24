@@ -57,7 +57,7 @@ interface AppContextType {
   toggleJoinPhalanx: (phalanxId: string) => Promise<boolean>;
   giveAward: (postId: string, type: 'shield' | 'laurel' | 'spear') => void;
   deletePost: (postId: string) => Promise<boolean>;
-  reportPost: (postId: string, reason: string, details?: string) => Promise<boolean>;
+  reportPost: (postId: string, reason: string, details?: string, commentId?: string) => Promise<boolean>;
 }
 
 const EMPTY_USER: UserProfile = {
@@ -96,6 +96,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsRankGuideOpen(false);
   }, []);
 
+  const loadGuest = useCallback(async () => {
+    const version = ++requestVersion.current;
+    try {
+      const snapshot = await api.browse();
+      if (version !== requestVersion.current) return;
+      setData({ ...snapshot, user: EMPTY_USER });
+      setLoadError(null);
+    } catch (error) {
+      if (version === requestVersion.current) setLoadError((error as Error).message);
+    } finally {
+      if (version === requestVersion.current) setIsLoading(false);
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
@@ -106,12 +120,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLoadError(null);
     } catch (error) {
       if (version !== requestVersion.current) return;
-      if (error instanceof ApiError && error.status === 401) clearSession();
+      if (error instanceof ApiError && error.status === 401) { clearSession(); await loadGuest(); }
       else setLoadError(error instanceof Error ? error.message : 'Could not load your campus feed.');
     } finally {
       if (version === requestVersion.current) setIsLoading(false);
     }
-  }, [clearSession]);
+  }, [clearSession, loadGuest]);
 
   useEffect(() => {
     let disposed = false;
@@ -121,11 +135,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setData({ ...EMPTY_DATA, user: session.user });
         setIsAuthenticated(true);
       } else if (session.user) await refresh();
+      else await loadGuest();
     }).catch(error => {
       if (!disposed) setLoadError(error.message);
     }).finally(() => { if (!disposed) setIsLoading(false); });
     return () => { disposed = true; };
-  }, [refresh]);
+  }, [refresh, loadGuest]);
 
   useEffect(() => {
     const sync = () => setUrl(params());
@@ -139,18 +154,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Refresh shared results every 10 seconds and when returning to the app.
   useEffect(() => {
-    if (!isAuthenticated || data.user.canParticipate === false) return;
-    const sync = () => { if (document.visibilityState === 'visible') void refresh(); };
+    if (data.user.canParticipate === false) return;
+    const sync = () => {
+      if (document.visibilityState === 'visible') void (isAuthenticated ? refresh() : loadGuest());
+    };
     const interval = window.setInterval(sync, 10_000);
     window.addEventListener('focus', sync);
     return () => { window.clearInterval(interval); window.removeEventListener('focus', sync); };
-  }, [isAuthenticated, data.user.canParticipate, refresh]);
+  }, [isAuthenticated, data.user.canParticipate, refresh, loadGuest]);
 
   async function authenticate(action: () => Promise<{ user: UserProfile }>) {
     const result = await action();
     setData({ ...EMPTY_DATA, user: result.user });
     setIsAuthenticated(true);
     setLoadError(null);
+    navigate({ view: null }, true);
     if (result.user.canParticipate === false) return;
     setIsLoading(true);
     await refresh();
@@ -158,6 +176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Acknowledge success only after the API accepts the write. Failed drafts stay on screen.
   async function mutate(key: string, action: () => Promise<unknown>, success?: string) {
+    if (!isAuthenticated || data.user.canParticipate === false) return false;
     if (pending.current.has(key)) return false;
     pending.current.add(key);
     requestVersion.current++;
@@ -182,7 +201,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (success) showToast(success, undefined, 'success');
       return true;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) clearSession();
+      if (error instanceof ApiError && error.status === 401) { clearSession(); await loadGuest(); }
       showToast('Could not save', error instanceof Error ? error.message : 'Please try again.');
       return false;
     } finally { pending.current.delete(key); }
@@ -199,14 +218,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     login: (username, password) => authenticate(() => api.login(username, password)),
     register: input => authenticate(() => api.register(input)),
     logout: async () => {
-      try { await api.logout(); clearSession(); navigate({ post: null }, true); }
+      try {
+        await api.logout();
+        clearSession();
+        navigate({ post: null, tab: null, view: 'login' }, true);
+        await loadGuest();
+      }
       catch (error) { showToast('Could not sign out', (error as Error).message); }
     },
-    refresh, showToast,
+    refresh: isAuthenticated ? refresh : loadGuest, showToast,
     closeAccount: async () => {
       await api.closeAccount();
       clearSession();
-      navigate({ tab: null, post: null }, true);
+      navigate({ tab: null, post: null, view: 'login' }, true);
+      await loadGuest();
       showToast('Account closed', 'Existing contributions are shown as Deleted user.', 'success');
     },
     updateProfile: input => mutate('profile', () => api.profile(input), 'Profile saved'),
@@ -249,7 +274,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setData(previous => ({ ...previous, posts: previous.posts.filter(post => post.id !== id), user: { ...previous.user, savedPostIds: previous.user.savedPostIds.filter(savedId => savedId !== id) } }));
       if (selectedPostId === id) navigate({ post: null }, true);
     }, 'Post deleted'),
-    reportPost: (id, reason, details) => mutate(`report:${id}`, () => api.report(id, reason, details), 'Report submitted'),
+    reportPost: (id, reason, details, commentId) => mutate(`report:${commentId || id}`, () => api.report(id, reason, details, commentId), 'Report received'),
   }}>{children}</AppContext.Provider>;
 };
 

@@ -27,6 +27,20 @@
 4. 回到 `skye` 的窗口刷新并把 **3** 改为 **4**，应显示 `4.50/5 · 2 ratings`。若预置账号已给该对象打过分，请以页面初始人数为准，改分时人数应不变。
 5. 关闭详情，在 **Feed → Rating rankings → Parking** 查看榜单。新建另一篇绑定 North Garage 的评分话题，应看到同一份汇总。从榜单点 **View topics**，可以看到该对象下的所有评分话题。
 
+## 访客和举报审核
+
+1. 在无痕窗口打开首页，点 **Browse as guest**。可搜索、筛选、打开评分榜和帖子。分享链接可以直接打开详情。点 **Sign in to participate** 并登录后会回到原帖。
+2. 用 `skye` 或 `hoang` 登录，先创建一个专门用于测试的话题。在帖子点旗标，或在评论下点 **Report**。选原因后提交，同账号重复举报同一未处理内容仍只会生成一条。
+3. 审核权限默认关闭。要在本机开启，先停止已有服务，在 PowerShell 中运行：
+
+```powershell
+$env:LOCAL_MODERATOR = 'meron'
+npm run dev
+```
+
+4. 用 `meron` 在另一浏览器会话登录，打开 **Feed → Moderation**。在 **Open reports** 中选择 **Dismiss report** 或 **Hide content**。**Reviewed reports** 会显示审核记录和私有备注。
+5. 回到普通账号和访客页面刷新，确认隐藏内容从 Feed 和详情消失，普通账号没有审核入口。使用专门的测试帖子和评论，以便保留你的其他演示数据。
+
 ## 自动化检查
 
 `npm test` 校验 API、排行规则和权限，`npm run build` 运行类型检查及构建，`npm run test:e2e` 在隔离数据库中用两个浏览器会话验证完整流程。浏览器测试使用本机 Chrome 或 Playwright Chromium。
