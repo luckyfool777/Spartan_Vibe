@@ -1,4 +1,4 @@
-import type { CreatePostInput, ModerationReport, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
+import type { CreatePostInput, EditPostInput, ModerationReport, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -11,12 +11,13 @@ export class ApiError extends Error {
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 12_000);
+  const file = body instanceof File ? body : null;
   try {
     const response = await fetch(`/api${path}`, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined ? {} : { 'Content-Type': file?.type || 'application/json' },
+      body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
       signal: controller.signal,
     });
     const data = await response.json().catch(() => null);
@@ -59,6 +60,8 @@ export const api = {
   verifyEmail: (token: string) => request('/auth/verify-email', 'POST', { token, acceptedRules: true }),
   resetPassword: (token: string, password: string) => request('/auth/reset-password', 'POST', { token, password }),
   createPost: (input: CreatePostInput) => request<{ post: Post }>('/posts', 'POST', input),
+  editPost: (id: string, input: EditPostInput) => request<{ post: Post }>('/posts/' + encodeURIComponent(id), 'PATCH', input),
+  uploadImage: (file: File) => request<{ id: string; url: string }>('/uploads', 'POST', file),
   ratePost: (id: string, score: number) => request<{ post: Post; ratingSubjects: RatingSubject[] }>('/posts/' + encodeURIComponent(id) + '/rating', 'PUT', { score }),
   deletePost: (id: string) => request(`/posts/${encodeURIComponent(id)}`, 'DELETE'),
   votePoll: (id: string, optionId: string) => request<{ post: Post }>(`/posts/${encodeURIComponent(id)}/poll-vote`, 'PUT', { optionId }),

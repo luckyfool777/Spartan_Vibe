@@ -10,7 +10,8 @@ import {
   Trash2,
   ArrowBigUp,
   ArrowBigDown,
-  Flag
+  Flag,
+  Pencil
 } from 'lucide-react';
 import { PollWidget } from './PollWidget';
 import { UserAvatar } from './UserAvatar';
@@ -34,8 +35,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
     user,
     showToast,
     isAuthenticated,
+    openEditPost,
   } = useApp();
   const [reportOpen, setReportOpen] = useState(false);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const authorName = post.author.displayName || post.author.username || 'Spartan';
   const isAuthor = post.author.username === user.username;
@@ -78,7 +81,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         {/* Author & Community Row */}
         <div className="flex items-center justify-between gap-2 mb-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <UserAvatar name={authorName} size="md" />
+            <UserAvatar name={authorName} avatar={post.author.avatar} size="md" />
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5 leading-tight truncate">
                 <button
@@ -134,6 +137,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
         <p className="mb-1 text-[11px] text-slate-600">
           {post.type === 'rating' ? 'Rating' : post.type === 'battle' ? 'Battle' : post.type === 'poll' ? 'Poll' : 'Discussion'}
           {' · '}{post.participantCount ?? 0} participants
+          {post.updatedAt && <> · Edited {relativeTime(post.updatedAt)}</>}
         </p>
         <h2
           className={`font-bold text-slate-900 mb-1.5 leading-snug break-words [overflow-wrap:anywhere] ${
@@ -186,14 +190,16 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           </div>)}
 
         {/* Media / Image */}
-        {post.type === 'image' && post.mediaUrl && (
+        {post.mediaUrl && (
           <div className="my-2.5 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-            <img
+            {failedImage === post.mediaUrl ? <p className="p-3 text-xs text-slate-600">Image unavailable</p> : <img
               src={post.mediaUrl}
-              alt={post.title}
+              alt={'Image attached to ' + post.title}
               loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() => setFailedImage(post.mediaUrl || null)}
               className={`w-full object-cover max-h-80 ${isDetailed ? 'max-h-[500px]' : ''}`}
-            />
+            />}
           </div>
         )}
 
@@ -281,6 +287,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           </button>}
 
           {/* Delete (if author) */}
+          {isAuthor && <button onClick={() => openEditPost(post)} aria-label="Edit post" className="rounded-full p-2 text-slate-500 hover:bg-blue-50 hover:text-[#0055a2]"><Pencil className="h-3.5 w-3.5" /></button>}
           {isAuthor && (
             <button
               onClick={() => { if (window.confirm('Delete this post and its comments? This cannot be undone.')) void deletePost(post.id); }}

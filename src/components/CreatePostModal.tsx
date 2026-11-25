@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { PostType } from '../types';
+import { ImagePicker, useImageDraft } from './ImagePicker';
 import {
   FileText,
   BarChart2,
-  Image as ImageIcon,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -29,7 +29,7 @@ export const CreatePostModal: React.FC = () => {
   const [ratingSubjectId, setRatingSubjectId] = useState('');
   const [pollQuestion, setPollQuestion] = useState('');
   const [content, setContent] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
+  const image = useImageDraft();
   const [pollOptions, setPollOptions] = useState<string[]>([
     '',
     '',
@@ -55,7 +55,7 @@ export const CreatePostModal: React.FC = () => {
     setRatingSubjectId('');
     setPollQuestion('');
     setContent('');
-    setMediaUrl('');
+    image.reset();
     setPollOptions(['', '']);
     setPollDurationDays(3);
     setError('');
@@ -122,7 +122,7 @@ export const CreatePostModal: React.FC = () => {
         content: content.trim(),
         type: postType,
         phalanxId: selectedPhalanxId,
-        mediaUrl: postType === 'image' ? mediaUrl.trim() : undefined,
+        mediaUrl: await image.saveImage() ?? undefined,
         pollQuestion: isBallot ? pollQuestion.trim() : undefined,
         pollOptions: isBallot ? pollOptions.map(option => option.trim()) : undefined,
         pollDurationDays: isBallot ? pollDurationDays : undefined,
@@ -234,16 +234,6 @@ export const CreatePostModal: React.FC = () => {
           >
             Rating
           </button>
-          <button
-            type="button"
-            onClick={() => setPostType('image')}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-1 transition-all ${
-              postType === 'image' ? 'bg-white text-[#0055a2] shadow-xs' : 'text-slate-600'
-            }`}
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            <span>Photo</span>
-          </button>
         </div>
 
         {/* Title input */}
@@ -332,23 +322,7 @@ export const CreatePostModal: React.FC = () => {
           </div>
         )}
 
-        {/* Image Input */}
-        {postType === 'image' && (
-          <div className="space-y-2">
-            <input
-              type="url"
-              required
-              maxLength={2000}
-              pattern="https?://.+"
-              aria-label="Image URL"
-              value={mediaUrl}
-              onChange={(e) => setMediaUrl(e.target.value)}
-              placeholder="Paste image URL..."
-              className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#0055a2]"
-            />
-            <p className="text-[11px] text-slate-500">Use an http or https image link. File uploads will be added later.</p>
-          </div>
-        )}
+        <ImagePicker label="Attach an image (optional)" draft={image} />
 
         {/* Body content */}
         <textarea

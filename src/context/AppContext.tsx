@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { Post, Phalanx, RatingSubject, UserProfile, CreatePostInput, PostType, RegisterInput } from '../types';
+import type { Post, Phalanx, RatingSubject, UserProfile, CreatePostInput, EditPostInput, PostType, RegisterInput } from '../types';
 import { api, ApiError, AppState } from '../api';
 import { navigate, NAVIGATION_EVENT, params } from '../lib/navigation';
 
@@ -21,6 +21,7 @@ interface AppContextType {
   searchQuery: string;
   selectedPost: Post | null;
   isCreatePostOpen: boolean;
+  editingPost: Post | null;
   initialCreateType: PostType;
   isRankGuideOpen: boolean;
   awardModalPostId: string | null;
@@ -40,6 +41,9 @@ interface AppContextType {
   setSelectedPost: (post: Post | null) => void;
   openCreatePost: (type?: PostType) => void;
   closeCreatePost: () => void;
+  openEditPost: (post: Post) => void;
+  closeEditPost: () => void;
+  editPost: (id: string, input: EditPostInput) => Promise<boolean>;
   openRankGuide: () => void;
   closeRankGuide: () => void;
   openAwardModal: (postId: string) => void;
@@ -74,6 +78,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState(() => params());
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [initialCreateType, setInitialCreateType] = useState<PostType>('text');
   const [isRankGuideOpen, setIsRankGuideOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -93,6 +98,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsLoading(false);
     setLoadError(null);
     setIsCreatePostOpen(false);
+    setEditingPostId(null);
     setIsRankGuideOpen(false);
   }, []);
 
@@ -209,12 +215,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const selectedPostId = url.get('post') || (window.location.hash.startsWith('#post-') ? window.location.hash.slice(6) : null);
   const selectedPost = data.posts.find(post => post.id === selectedPostId) || null;
+  const editingPost = data.posts.find(post => post.id === editingPostId && post.author.username === data.user.username) || null;
   const feedSort = (['new', 'top', 'hot', 'weekly', 'recommended', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
   return <AppContext.Provider value={{
     ...data, isAuthenticated, isLoading, loadError, toasts,
     activePhalanxId: url.get('category'), feedSort, searchQuery: url.get('q') || '', selectedPost,
-    isCreatePostOpen, initialCreateType, isRankGuideOpen, awardModalPostId: null,
+    isCreatePostOpen, editingPost, initialCreateType, isRankGuideOpen, awardModalPostId: null,
     login: (username, password) => authenticate(() => api.login(username, password)),
     register: input => authenticate(() => api.register(input)),
     logout: async () => {
@@ -241,6 +248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedPost: post => navigate({ post: post?.id || null }),
     openCreatePost: (type = 'text') => { setInitialCreateType(type); setIsCreatePostOpen(true); },
     closeCreatePost: () => setIsCreatePostOpen(false),
+    openEditPost: post => setEditingPostId(post.id),
+    closeEditPost: () => setEditingPostId(null),
+    editPost: (id, input) => mutate('edit:' + id, () => api.editPost(id, input), 'Post updated'),
     openRankGuide: () => setIsRankGuideOpen(true), closeRankGuide: () => setIsRankGuideOpen(false),
     openAwardModal: () => showToast('Awards are not available yet', 'We are prioritizing campus discussions and polls.'),
     closeAwardModal: () => {}, giveAward: () => {},

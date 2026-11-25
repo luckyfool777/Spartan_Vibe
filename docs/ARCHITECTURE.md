@@ -29,6 +29,7 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 | 收藏 | `saved_posts` | 每账号每帖唯一 |
 | 参与基础数据 | `participation` | 每账号、帖子、参与类型记录最近有效参与时间 |
 | 举报 | `reports` | 同账号同内容最多一条未处理举报。已审保留决定、时间、审核员和内部备注 |
+| 图片 | `uploads` + 私有数据目录的 `uploads/` | 保存所有者、MIME、大小和服务端生成的文件名。帖子和头像引用同源媒体地址 |
 
 Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题的同一对象共享平均分和人数。评分投稿的真实话题参与记录用于全站和周榜，与同话题的评论和投票通过账号去重。目录由本地固定样例提供。
 
@@ -53,6 +54,8 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 | GET | `/api/state` | 当前账号看到的共享帖子、分区、个人状态 |
 | GET | `/api/browse` | 访客可读的帖子、分区和评分汇总 |
 | GET / POST / DELETE | `/api/posts/:id` / `/api/posts` / `/api/posts/:id` | 读取、创建、作者删除 |
+| PATCH | `/api/posts/:id` | 作者编辑，字段范围按帖子类型限制 |
+| POST / GET | `/api/uploads` / `/api/media/:id` | 已激活账号上传，所有者或有公开引用的图片可读取 |
 | PUT | `/api/posts/:id/poll-vote` | 幂等地设置当前选项 |
 | PUT | `/api/posts/:id/rating` | 幂等地设置对象的 1–5 整数评分 |
 | PUT | `/api/posts/:id/vote` | 设置帖赞方向：-1/0/1 |
@@ -72,7 +75,7 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 - `participantCount` / `weeklyParticipantCount` 是供后续排名使用的基础值。按 Poll / Comment 参与账号去重，改票视为有效新参与、相同选项重发不视为新参与；尚无 Rating 参与。
 - 周榜按最近七天不同参与者计数，同分按发布时间倒序。删除评论后从保留评论重新汇总参与时间。
 - Newest、Most upvoted、Popular、This week 和 For you 共用同一组主题数据。For you 以兴趣分区的周榜和全站热榜交替去重。
-- 图片目前仍为用户提供的 http(s) URL；上传和头像文件存储后续实现。
+- 图片上传检查格式和大小。未发布的文件仅上传者可读，发布到可见话题或保存为当前头像后可公开读取。隐藏或移除唯一公开引用会收回公开访问。旧版 HTTP(S) 图片地址仍可显示。
 - 当前全量读取适合小型课程项目数据，规模扩大后再分页和减少聚合查询。
 - 注册要求 `@sjsu.edu`，应用验证邮箱控制权。正式邮件发送待配置。
 - Cookie 当前用于本地 HTTP；上线前须结合正式域名、HTTPS、Secure cookie、邮件、样例账号禁用及运维配置处理。本批没有部署。

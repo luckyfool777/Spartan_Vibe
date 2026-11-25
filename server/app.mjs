@@ -8,6 +8,7 @@ import { AccountError, createAccountService } from './account-tokens.mjs';
 import { createLocalMailService } from './mail.mjs';
 import { createRatings } from './ratings.mjs';
 import { createModeration, visibleComment } from './moderation.mjs';
+import { createMediaService, MediaError } from './media.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
@@ -85,6 +86,7 @@ export async function createApp({
   await seedDatabase(db, now());
   const ratings = createRatings(db, now);
   const moderation = createModeration(db, now);
+  const media = createMediaService({ db, dataDir, now });
   const moderators = new Set(moderatorIds);
   const accounts = createAccountService({ db, mailService, now, appUrl });
   const fallbackPasswordHash = await hashPassword(randomUUID());
@@ -116,6 +118,14 @@ export async function createApp({
   function author(userId) {
     const row = db.prepare('SELECT username, display_name, avatar FROM users WHERE id = ?').get(userId);
     return { username: row.username, displayName: row.display_name, avatar: row.avatar, rank: 'Spartan' };
+  }
+
+  function imageReference(value, userId) {
+    const reference = text(value, 'Image', 2048);
+    if (reference.startsWith('/')) return media.validateReference(reference, userId);
+    const url = webUrl(reference, 'Image URL');
+    requireValue(!new URL(url).pathname.startsWith('/api/media/'), 'Use the uploaded image reference.');
+    return url;
   }
 
   function voteStats(table, targetColumn, targetId, viewerId) {
@@ -184,6 +194,7 @@ export async function createApp({
       commentCount: commentRows.length,
       comments,
       createdAt: row.created_at,
+      updatedAt: row.updated_at || undefined,
       tags: [],
       awards: { shield: 0, laurel: 0, spear: 0 },
       userSaved: Boolean(db.prepare('SELECT 1 FROM saved_posts WHERE user_id = ? AND post_id = ?').get(viewerId, postId)),
@@ -250,6 +261,19 @@ export async function createApp({
       if (method === 'GET' && path === '/api/health') return send(response, 200, { ok: true, storage: 'sqlite' });
       if (method === 'GET' && path === '/api/session') return send(response, 200, { user: userId ? readUser(userId) : null });
       if (method === 'GET' && path === '/api/browse') return send(response, 200, readBrowseData(null));
+      const mediaMatch = path.match(/^\/api\/media\/([^/]+)$/);
+      if (mediaMatch && (method === 'GET' || method === 'HEAD')) {
+        const { body, mime } = await media.read(mediaMatch[1], userId);
+        response.writeHead(200, {
+          'Content-Type': mime,
+          'Content-Length': body.length,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        });
+        return response.end(method === 'HEAD' ? undefined : body);
+      }
 
       if (method === 'POST' && path === '/api/auth/register') {
         const body = await readJson(request);
@@ -338,6 +362,10 @@ export async function createApp({
       }
       requireValue(viewer?.canParticipate, 'Verify your email and accept the community rules to continue.', 403, 'ACTIVATION_REQUIRED');
 
+      if (method === 'POST' && path === '/api/uploads') {
+        const uploaded = await media.upload(request, userId, () => sessionUserId(db, request, now()) === userId);
+        return send(response, 201, uploaded);
+      }
       const reviewMatch = path.match(/^\/api\/moderation\/reports\/([^/]+)$/);
       if (path === '/api/moderation/reports' || reviewMatch) {
         requireValue(moderators.has(userId), 'Moderator access is required.', 403, 'FORBIDDEN');
@@ -374,7 +402,11 @@ export async function createApp({
         const displayName = body.displayName === undefined ? current.displayName : text(body.displayName, 'Display name', 30);
         requireValue(displayName.length >= 2, 'Display name must be 2–30 characters.');
         const bio = body.bio === undefined ? current.bio : text(body.bio, 'Bio', 500, false);
-        const avatar = body.avatar === undefined ? current.avatar : text(body.avatar, 'Avatar', 8);
+        const avatar = body.avatar === undefined
+          ? current.avatar
+          : typeof body.avatar === 'string' && body.avatar.startsWith('/')
+            ? media.validateReference(body.avatar, userId)
+            : text(body.avatar, 'Avatar initial', 8);
         db.prepare('UPDATE users SET display_name = ?, bio = ?, avatar = ? WHERE id = ?').run(displayName, bio, avatar, userId);
         return send(response, 200, { user: readUser(userId) });
       }
@@ -406,7 +438,7 @@ export async function createApp({
           requireValue(subject?.categoryId === body.phalanxId, 'Choose a rating subject from this category.');
           ratingSubjectId = subject.id;
         }
-        const mediaUrl = body.mediaUrl ? webUrl(body.mediaUrl, 'Image URL') : null;
+        const mediaUrl = body.mediaUrl === undefined ? null : imageReference(body.mediaUrl, userId);
         const linkUrl = body.linkUrl ? webUrl(body.linkUrl, 'Link URL') : null;
         requireValue(body.type !== 'image' || mediaUrl, 'Add an image URL.');
         requireValue(body.type !== 'link' || linkUrl, 'Add a link URL.');
@@ -447,6 +479,29 @@ export async function createApp({
           return body;
         };
         if (method === 'GET' && !action) return send(response, 200, { post: readPost(postId, userId) });
+        if (method === 'PATCH' && !action) {
+          requireValue(post.author_id === userId, 'Only the author can edit this post.', 403, 'FORBIDDEN');
+          const body = await readPostInput();
+          const current = assertPost(postId);
+          const isDiscussion = current.type !== 'poll' && !current.rating_subject_id;
+          const allowedFields = isDiscussion ? ['title', 'phalanxId', 'content', 'mediaUrl'] : ['content', 'mediaUrl'];
+          requireValue(Object.keys(body).length && Object.keys(body).every(key => allowedFields.includes(key)),
+            'Only editable post fields may be changed. Published ballot and rating settings stay fixed.');
+          const title = body.title === undefined ? current.title : text(body.title, 'Title', 160);
+          const categoryId = body.phalanxId === undefined ? current.category_id : body.phalanxId;
+          requireValue(typeof categoryId === 'string' && db.prepare('SELECT 1 FROM categories WHERE id = ?').get(categoryId), 'Choose a valid category.');
+          const descriptionRequired = current.type === 'text' && !current.rating_subject_id;
+          const content = body.content === undefined ? current.content : text(body.content, 'Description', 10000, descriptionRequired);
+          const image = body.mediaUrl === undefined ? current.media_url
+            : body.mediaUrl === null ? null : imageReference(body.mediaUrl, userId);
+          const changed = title !== current.title || categoryId !== current.category_id
+            || content !== current.content || image !== current.media_url;
+          if (changed) {
+            db.prepare('UPDATE posts SET title = ?, category_id = ?, content = ?, media_url = ?, updated_at = ? WHERE id = ?')
+              .run(title, categoryId, content, image, new Date(now()).toISOString(), postId);
+          }
+          return send(response, 200, { post: readPost(postId, userId) });
+        }
         if (method === 'DELETE' && !action) {
           requireValue(post.author_id === userId, 'Only the author can delete this post.', 403, 'FORBIDDEN');
           db.prepare('DELETE FROM posts WHERE id = ?').run(postId);
@@ -557,7 +612,7 @@ export async function createApp({
       throw new ApiError(404, 'Endpoint not found.');
     } catch (error) {
       if (response.headersSent || response.destroyed) return;
-      if (error instanceof ApiError || error instanceof AccountError) return send(response, error.status, { error: error.message, code: error.code });
+      if (error instanceof ApiError || error instanceof AccountError || error instanceof MediaError) return send(response, error.status, { error: error.message, code: error.code });
       console.error('API request failed:', error);
       send(response, 500, { error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
     }

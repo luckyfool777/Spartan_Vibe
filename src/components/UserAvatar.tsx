@@ -1,19 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface UserAvatarProps {
   name: string;
+  avatar?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
   name,
+  avatar,
   size = 'md',
   className = '',
 }) => {
   const safeName = String(name || 'S').trim() || 'S';
   const normalized = safeName.toLowerCase();
-  const initial = safeName.charAt(0).toUpperCase();
+  const photoUrl = avatar?.startsWith('/api/media/') ? avatar : null;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const initial = Array.from(!photoUrl && avatar ? avatar : safeName)[0].toUpperCase();
 
   // Color schemes for the 4 users adhering to SJSU Blue & Gold palette
   let bgClass = 'bg-[#0055a2] text-white border-blue-300';
@@ -41,11 +45,13 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
 
   return (
     <div
-      className={`rounded-full flex items-center justify-center font-bold font-sans shadow-2xs border shrink-0 select-none ${sizeClasses[size]} ${bgClass} ${className}`}
+      className={`rounded-full flex items-center justify-center overflow-hidden font-bold font-sans shadow-2xs border shrink-0 select-none ${sizeClasses[size]} ${bgClass} ${className}`}
       title={name}
       aria-label={`${name}'s avatar`}
     >
-      <span>{initial}</span>
+      {photoUrl && failedUrl !== photoUrl
+        ? <img src={photoUrl} alt={name + ' profile photo'} onError={() => setFailedUrl(photoUrl)} className="h-full w-full object-cover" />
+        : <span>{initial}</span>}
     </div>
   );
 };

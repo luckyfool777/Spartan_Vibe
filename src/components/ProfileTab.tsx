@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Bookmark, LogOut, Pencil } from 'lucide-react';
 import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
+import { ImagePicker, useImageDraft } from './ImagePicker';
 
 export const ProfileTab: React.FC = () => {
   const { user, posts, logout, updateProfile, closeAccount, setSelectedPost } = useApp();
@@ -10,6 +11,7 @@ export const ProfileTab: React.FC = () => {
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [avatar, setAvatar] = useState('');
+  const image = useImageDraft();
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -21,7 +23,9 @@ export const ProfileTab: React.FC = () => {
   const startEditing = () => {
     setDisplayName(user.displayName);
     setBio(user.bio || '');
-    setAvatar(user.avatar || user.displayName.slice(0, 1));
+    const currentImage = user.avatar.startsWith('/api/media/') ? user.avatar : null;
+    image.reset(currentImage);
+    setAvatar(currentImage || !user.avatar ? Array.from(user.displayName)[0] : user.avatar);
     setError('');
     setIsEditing(true);
   };
@@ -36,8 +40,9 @@ export const ProfileTab: React.FC = () => {
     setIsSaving(true);
     setError('');
     try {
-      const saved = await updateProfile({ displayName: displayName.trim(), bio: bio.trim(), avatar: avatar.trim() });
-      if (saved) setIsEditing(false);
+      const photo = await image.saveImage();
+      const saved = await updateProfile({ displayName: displayName.trim(), bio: bio.trim(), avatar: photo || avatar.trim() });
+      if (saved) { setIsEditing(false); image.reset(); }
       else setError('Profile was not saved. Your changes are still here; please try again.');
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save profile.');
@@ -61,9 +66,9 @@ export const ProfileTab: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-24">
-      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs text-center">
+      <section aria-label="Your profile" className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs text-center">
         <div className="flex justify-center mb-2">
-          <UserAvatar name={user.avatar || user.displayName} size="xl" className="shadow-md" />
+          <UserAvatar name={user.displayName} avatar={user.avatar} size="xl" className="shadow-md" />
         </div>
         <h2 className="font-spartan font-bold text-base text-slate-900">{user.displayName}</h2>
         {user.joinedAt && <p className="text-xs text-slate-500 mt-1">Joined {new Date(user.joinedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>}
@@ -89,7 +94,7 @@ export const ProfileTab: React.FC = () => {
             <Pencil className="w-4 h-4" /> Edit Profile
           </button>
         )}
-      </div>
+      </section>
 
       {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
 
@@ -104,13 +109,16 @@ export const ProfileTab: React.FC = () => {
             <label htmlFor="profile-avatar" className="block text-xs font-bold text-slate-700 mb-1">Avatar initial</label>
             <input id="profile-avatar" value={avatar} onChange={event => setAvatar(event.target.value)} required maxLength={1} disabled={isSaving} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm" />
           </div>
+          <fieldset disabled={isSaving}>
+            <ImagePicker label="Profile photo (optional)" draft={image} />
+          </fieldset>
           <div>
             <label htmlFor="profile-bio" className="block text-xs font-bold text-slate-700 mb-1">About you</label>
             <textarea id="profile-bio" value={bio} onChange={event => setBio(event.target.value)} maxLength={500} rows={4} disabled={isSaving} className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm resize-y" />
           </div>
           <div className="flex gap-2">
             <button type="submit" disabled={isSaving} className="flex-1 rounded-full py-2 bg-[#0055a2] text-white text-xs font-bold disabled:opacity-50">{isSaving ? 'Saving…' : 'Save Changes'}</button>
-            <button type="button" disabled={isSaving} onClick={() => { setIsEditing(false); setError(''); }} className="flex-1 rounded-full py-2 bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={isSaving} onClick={() => { setIsEditing(false); image.reset(); setError(''); }} className="flex-1 rounded-full py-2 bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-50">Cancel</button>
           </div>
         </form>
       )}

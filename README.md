@@ -39,14 +39,15 @@ The API independently checks accounts, authorship, poll deadlines, option member
 ## Current working scope
 
 - Registration, password login, logout, and cookie-based sessions.
-- Discussion, image-URL, Poll, and two-choice Battle creation. Title and ballot question can differ. Cancel discards the draft.
+- Discussion, Poll, Rating, and two-choice Battle creation. Each type supports an optional uploaded image. Title and ballot question can differ. Cancel discards the draft.
 - Rating topics link to a fixed subject. A student's 1–5 score is shared across topics for that subject.
 - Category rating rankings sort by average score, then rating count, and exclude unrated subjects.
 - Guests can browse, search, filter, and open shared topics in read-only mode.
 - Independent accounts, persistent shared posts, one poll vote per account, vote replacement, closed-poll results.
 - Top-level comments and one level of replies. Authors can edit and delete their own items. Deleting a top-level comment removes its replies.
 - Account-specific saved posts and explicitly selected category interests.
-- Profile display name, bio, and avatar initial editing.
+- Authors can edit their own post details and attachments. Published ballot and rating settings stay fixed. Discussion titles and categories can be edited.
+- Profile display name, bio, avatar photo, and fallback initial editing.
 - Profiles show join date and published topics. Closing a regular account revokes its sessions and anonymizes its retained posts and comments.
 - Reports for posts and comments, plus a private moderator queue for reviewing, dismissing, or hiding content.
 - Search, separate category/content filters, Popular, This week, For you, newest, and upvote sorting. Topic links and filters use the URL.
@@ -54,7 +55,7 @@ The API independently checks accounts, authorship, poll deadlines, option member
 
 ## Planned / incomplete
 
-Next work includes author post editing, file uploads, staff controls for categories and archives, and a production mail adapter.
+Next work includes staff controls for categories and archives, account preferences, and a production mail adapter. Uploads are local PNG, JPEG, and WebP files up to 5 MiB in `server/.data/uploads/` (or `DATA_DIR/uploads/`). Back up the data directory to preserve both the SQLite data and image files. Unreferenced uploads are kept on disk until cleanup is implemented.
 
 Rating subjects come from the local Dining & Housing and Parking catalog. Catalog creation and merging are planned. **Popular** and **This week** count distinct accounts that vote, rate, or comment on a topic. Weekly ordering uses activity in the past seven days regardless of publication date, with newer topics first on ties. **For you** alternates interests (weekly order) and overall popularity, and skips repeated topics.
 
@@ -81,7 +82,7 @@ For separate terminals, use `npm run dev:api` and `npm run dev:ui`. The separate
 - `tests/`: meaningful API and browser integration checks.
 - [Project plan](docs/PROJECT_PLAN.md): work packages, subtasks, dependencies, and previous acceptance results.
 - [Implementation backlog](docs/IMPLEMENTATION_BACKLOG.md): current ordered checklist based on the course requirements.
-- [Local testing guide](docs/LOCAL_TESTING.md): test accounts, outbox verification, and two-account Rating walkthrough.
+- [Local testing guide](docs/LOCAL_TESTING.md): sample accounts, outbox verification, Rating, moderation, editing, and image upload.
 - [Requirements tracker](docs/REQUIREMENTS_STATUS.md): implemented scope, remaining scope, and draft rules to reconcile with the latest FR/US.
 - [Architecture](docs/ARCHITECTURE.md): data model, API, and rationale.
 - `presentation/`: the previous UI presentation snapshot and scripts; these are not automatically updated with every application change.

@@ -67,6 +67,7 @@ export function openDatabase(dataDir) {
       media_url TEXT,
       link_url TEXT,
       created_at TEXT NOT NULL,
+      updated_at TEXT,
       expires_at TEXT,
       poll_question TEXT,
       ballot_kind TEXT CHECK(ballot_kind IS NULL OR (type = 'poll' AND ballot_kind = 'battle')),
@@ -164,6 +165,7 @@ export function openDatabase(dataDir) {
     db.exec("ALTER TABLE posts ADD COLUMN rating_subject_id TEXT REFERENCES rating_subjects(id) CHECK(rating_subject_id IS NULL OR type = 'text')");
   }
   if (!postColumns.includes('hidden_at')) db.exec('ALTER TABLE posts ADD COLUMN hidden_at TEXT');
+  if (!postColumns.includes('updated_at')) db.exec('ALTER TABLE posts ADD COLUMN updated_at TEXT');
   if (!db.prepare('PRAGMA table_info(comments)').all().some(column => column.name === 'hidden_at')) {
     db.exec('ALTER TABLE comments ADD COLUMN hidden_at TEXT');
   }

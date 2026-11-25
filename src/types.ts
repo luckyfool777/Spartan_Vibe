@@ -80,6 +80,7 @@ export interface Post {
   comments?: Comment[];
   createdAt: string;
   pinned?: boolean;
+  updatedAt?: string;
   tags?: string[];
   awards: {
     shield: number;
@@ -151,6 +152,13 @@ export interface CreatePostInput {
   pollDurationDays?: number;
   ratingSubjectId?: string;
   tags?: string[];
+}
+
+export interface EditPostInput {
+  title?: string;
+  phalanxId?: string;
+  content: string;
+  mediaUrl?: string | null;
 }
 
 export interface RegisterInput {

@@ -24,7 +24,7 @@ export function PublicProfileTab({ username }: { username: string }) {
 
   return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 pb-8">
     <div className="flex items-center gap-3">
-      <UserAvatar name={profile.avatar || profile.displayName} size="lg" />
+      <UserAvatar name={profile.displayName} avatar={profile.avatar} size="lg" />
       <div>
         <h2 className="font-bold text-slate-900">{profile.displayName}</h2>
         <p className="text-xs text-slate-500">Joined {new Date(profile.joinedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>

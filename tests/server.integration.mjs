@@ -24,7 +24,7 @@ test('persistent multi-user campus API', async t => {
         const response = await fetch(`${baseUrl}${path}`, {
           method,
           headers: { ...(cookie ? { Cookie: cookie } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: Buffer.isBuffer(body) ? body : body === undefined ? undefined : JSON.stringify(body),
         });
         const nextCookie = response.headers.get('set-cookie');
         if (nextCookie) cookie = nextCookie.split(';')[0];
@@ -43,6 +43,7 @@ test('persistent multi-user campus API', async t => {
   let secondPoll;
   let commentId;
   let aliceSession;
+  let attachedImage;
 
   try {
     await t.test('health and unauthenticated state', async () => {
@@ -234,12 +235,67 @@ test('persistent multi-user campus API', async t => {
       assert.equal((await alice.request('/api/posts/' + topic)).data.post.author.displayName, 'Deleted user');
     });
 
+    await t.test('edits preserve the original ballot, author, and publication time', async () => {
+      const path = '/api/posts/' + poll.id;
+      const before = (await alice.request(path)).data.post;
+      assert.equal(before.poll.totalVotes, 2);
+      assert.equal((await bob.request(path, 'PATCH', { content: 'Foreign edit' })).status, 403);
+      for (const body of [{ title: 'Changed question' }, { pollOptions: ['Wrong', 'New'] }, { pollDurationDays: 7 }, { author: 'hoang' }]) {
+        assert.equal((await alice.request(path, 'PATCH', body)).status, 400);
+      }
+      const edited = (await alice.request(path, 'PATCH', { content: 'Updated logistics' })).data.post;
+      assert.equal(edited.content, 'Updated logistics');
+      assert.equal(edited.createdAt, before.createdAt);
+      assert.equal(edited.author.username, before.author.username);
+      assert.deepEqual(edited.poll, before.poll);
+      assert.equal(edited.updatedAt, new Date(timestamp).toISOString());
+      assert.equal((await bob.request(path)).data.post.content, 'Updated logistics');
+    });
+
+    await t.test('uploads are private until attached, and can be reused by their owner', async () => {
+      const png = await readFile(new URL('../public/assets/aistudio/image_b3b44c78.png', import.meta.url));
+      const headers = { 'Content-Type': 'image/png' };
+      assert.equal((await anonymous.request('/api/uploads', 'POST', png, headers)).status, 401);
+      assert.equal((await alice.request('/api/uploads', 'POST', png, { 'Content-Type': 'image/svg+xml' })).status, 415);
+      assert.equal((await alice.request('/api/uploads', 'POST', Buffer.from('not a png'), headers)).status, 415);
+      assert.equal((await alice.request('/api/uploads', 'POST', Buffer.alloc(5 * 1024 * 1024 + 1), headers)).status, 413);
+
+      const upload = await alice.request('/api/uploads', 'POST', png, headers);
+      assert.equal(upload.status, 201);
+      attachedImage = upload.data.url;
+      assert.match(attachedImage, /^\/api\/media\/[a-f0-9-]+$/);
+      assert.equal((await anonymous.request(attachedImage)).status, 404);
+      assert.equal((await bob.request(attachedImage)).status, 404);
+      const input = { type: 'text', title: 'Campus photo', content: 'Study space', phalanxId: 'sjsu_campus', mediaUrl: attachedImage };
+      assert.equal((await bob.request('/api/posts', 'POST', input)).status, 403);
+      assert.equal((await bob.request('/api/profile', 'PATCH', { avatar: attachedImage })).status, 403);
+      const created = await alice.request('/api/posts', 'POST', input);
+      assert.equal(created.status, 201);
+      const publicImage = await fetch(baseUrl + attachedImage);
+      assert.equal(publicImage.status, 200);
+      assert.equal(publicImage.headers.get('content-type'), 'image/png');
+      assert.equal(publicImage.headers.get('x-content-type-options'), 'nosniff');
+      assert.deepEqual(Buffer.from(await publicImage.arrayBuffer()), png);
+
+      const path = '/api/posts/' + created.data.post.id;
+      const moved = await alice.request(path, 'PATCH', { title: 'Library photo', phalanxId: 'sjsu_academics', content: 'Updated study space', mediaUrl: null });
+      assert.equal(moved.data.post.title, 'Library photo');
+      assert.equal(moved.data.post.phalanxId, 'sjsu_academics');
+      assert.equal(moved.data.post.mediaUrl, undefined);
+      assert.equal((await anonymous.request(attachedImage)).status, 404);
+      assert.equal((await alice.request('/api/profile', 'PATCH', { avatar: attachedImage })).status, 200);
+      assert.equal((await bob.request('/api/profiles/skye')).data.profile.avatar, attachedImage);
+      assert.equal((await fetch(baseUrl + attachedImage, { method: 'HEAD' })).status, 200);
+    });
+
     await t.test('database and sessions survive restarting the service', async () => {
       await app.close();
       await start();
       const user = (await alice.request('/api/session')).data.user;
       assert.equal(user.username, 'skye');
       assert.equal(user.displayName, 'Skye Updated');
+      assert.equal(user.avatar, attachedImage);
+      assert.equal((await fetch(baseUrl + attachedImage, { method: 'HEAD' })).headers.get('content-type'), 'image/png');
       assert.equal(alice.cookie, aliceSession);
       assert.equal((await alice.request(`/api/posts/${poll.id}`)).data.post.poll.totalVotes, 2);
       assert.equal((await bob.request(`/api/posts/${poll.id}`)).data.post.comments[0].replies.length, 1);

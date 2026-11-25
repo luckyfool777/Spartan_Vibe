@@ -82,7 +82,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
   return (
     <div className={`relative ${depth > 0 ? 'ml-3 pl-2.5 border-l-2 border-blue-200' : ''} my-2.5`}>
       <div className="flex items-start gap-2">
-        <UserAvatar name={commentAuthor} size="sm" />
+        <UserAvatar name={commentAuthor} avatar={comment.author.avatar} size="sm" />
 
         <div className="flex-1 min-w-0">
           {/* Comment Author Header */}

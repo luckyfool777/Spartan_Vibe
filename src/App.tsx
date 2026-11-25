@@ -18,6 +18,7 @@ import { navigate, NAVIGATION_EVENT, params } from './lib/navigation';
 import { orderFeed } from './lib/feed';
 import { RatingRankings } from './components/RatingRankings';
 import { ModerationTab } from './components/ModerationTab';
+import { EditPostModal } from './components/EditPostModal';
 
 const MainApp: React.FC = () => {
   const {
@@ -29,6 +30,7 @@ const MainApp: React.FC = () => {
     setFeedSort,
     searchQuery,
     openCreatePost,
+    editingPost,
     isAuthenticated,
     isLoading,
     loadError,
@@ -278,6 +280,7 @@ const MainApp: React.FC = () => {
       {/* Modals */}
       <PostDetailModal />
       <CreatePostModal />
+      {editingPost && <EditPostModal key={editingPost.id} post={editingPost} />}
       <AwardModal />
       <SpartanRankGuideModal />
       <ToastContainer />

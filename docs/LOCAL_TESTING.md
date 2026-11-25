@@ -41,6 +41,13 @@ npm run dev
 4. 用 `meron` 在另一浏览器会话登录，打开 **Feed → Moderation**。在 **Open reports** 中选择 **Dismiss report** 或 **Hide content**。**Reviewed reports** 会显示审核记录和私有备注。
 5. 回到普通账号和访客页面刷新，确认隐藏内容从 Feed 和详情消失，普通账号没有审核入口。使用专门的测试帖子和评论，以便保留你的其他演示数据。
 
+## 编辑帖子和上传图片
+
+1. 用 `skye` 登录，选择 **Create Post → Discussion**，填写标题和正文。在 **Attach an image (optional)** 选择一张 PNG、JPEG 或 WebP。图片最多 5 MiB。确认预览后发布。
+2. 用普通窗口和无痕窗口分别打开同一条分享链接。在作者窗口点铅笔 **Edit post**，修改标题、分区或正文，保存后在另一窗口刷新查看。
+3. 对已经有人投票的 Poll 或 Battle 打开编辑。正文和附件可修改，题目、选项、截止时间和已有票数保留。
+4. 在 **Profile → Edit Profile → Profile photo (optional)** 选图并保存。发布的帖子和评论会显示头像。移除照片时会回到首字母。
+
 ## 自动化检查
 
 `npm test` 校验 API、排行规则和权限，`npm run build` 运行类型检查及构建，`npm run test:e2e` 在隔离数据库中用两个浏览器会话验证完整流程。浏览器测试使用本机 Chrome 或 Playwright Chromium。

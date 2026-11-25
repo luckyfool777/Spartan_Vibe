@@ -258,6 +258,52 @@ try {
   await expect(a.getByRole('heading', { name: 'North Garage weekday experience', exact: true })).toBeVisible();
   await expect(a.getByRole('heading', { name: 'North Garage after class', exact: true })).toBeVisible();
 
+  const imageFile = 'public/assets/aistudio/image_b3b44c78.png';
+  await a.getByRole('button', { name: 'Create Post', exact: true }).click();
+  await create.getByLabel('Post title', { exact: true }).fill('Campus image attachment');
+  await create.getByLabel('Post details', { exact: true }).fill('Original discussion description.');
+  await create.getByLabel('Attach an image (optional)', { exact: true }).setInputFiles(imageFile);
+  await expect(create.getByAltText('Image preview')).toBeVisible();
+  await create.getByRole('button', { name: 'Publish', exact: true }).click();
+  const pictureDetail = a.getByRole('dialog', { name: 'Post details' });
+  await expect(pictureDetail.getByAltText('Image attached to Campus image attachment')).toBeVisible();
+  const pictureUrl = a.url();
+  await b.goto(pictureUrl);
+  const otherPicture = b.getByRole('dialog', { name: 'Post details' });
+  await expect(otherPicture.getByAltText('Image attached to Campus image attachment')).toBeVisible();
+  await expect(otherPicture.getByRole('button', { name: 'Edit post', exact: true })).toHaveCount(0);
+
+  await pictureDetail.getByRole('button', { name: 'Edit post', exact: true }).click();
+  const editor = a.getByRole('dialog', { name: 'Edit post', exact: true });
+  await expect(editor.getByLabel('Post details')).toHaveValue('Original discussion description.');
+  await editor.getByLabel('Post title').fill('Updated campus image');
+  await editor.getByLabel('Category', { exact: true }).selectOption('sjsu_academics');
+  await editor.getByLabel('Post details').fill('Edited campus discussion.');
+  const pictureId = new URL(pictureUrl).searchParams.get('post');
+  await a.route('**/api/posts/' + pictureId, route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Test outage"}' }), { times: 1 });
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  await expect(editor.getByRole('alert')).toContainText('Your edits are still here');
+  await expect(editor.getByLabel('Post details')).toHaveValue('Edited campus discussion.');
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  await expect(editor).toHaveCount(0);
+  await b.reload();
+  await expect(otherPicture.getByRole('heading', { name: 'Updated campus image', exact: true })).toBeVisible();
+  await expect(otherPicture.getByText('Edited campus discussion.', { exact: true })).toBeVisible();
+  const savedImage = otherPicture.getByAltText('Image attached to Updated campus image');
+  await expect(savedImage).toBeVisible();
+  await expect.poll(() => savedImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+
+  await pictureDetail.getByRole('button', { name: 'Close post details', exact: true }).click();
+  await a.getByRole('button', { name: 'Profile', exact: true }).click();
+  await a.getByRole('button', { name: 'Edit Profile', exact: true }).click();
+  await a.getByLabel('Profile photo (optional)', { exact: true }).setInputFiles(imageFile);
+  await a.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect(a.getByRole('region', { name: 'Your profile' }).getByAltText('Campus Creator profile photo')).toBeVisible();
+  await b.reload();
+  const avatarImage = otherPicture.getByAltText('Campus Creator profile photo');
+  await expect(avatarImage).toBeVisible();
+  await expect.poll(() => avatarImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+
   await b.getByRole('button', { name: 'Close post details', exact: true }).click();
   await b.getByRole('button', { name: 'Profile', exact: true }).click();
   await b.getByRole('button', { name: 'Close account', exact: true }).click();
@@ -315,7 +361,7 @@ try {
   await expect(reportDetail.getByText(/Internal browser test note/)).toHaveCount(0);
 
   assert.deepEqual(errors, [], 'No browser JavaScript errors');
-  console.log('Browser flow passed: guest links, registration, polling, comments, moderation, Battle, shared ratings, rankings, and mobile/desktop layouts.');
+  console.log('Browser flow passed: guest links, polling, moderation, ratings, author editing, image attachments, profile photos, and mobile/desktop layouts.');
   console.log(`Isolated test database: ${dataDir}`);
 } finally {
   await browser?.close();
