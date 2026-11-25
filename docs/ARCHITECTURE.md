@@ -16,8 +16,8 @@ Node 24 的内置 SQLite 在当前运行时会输出 experimental 提示。此�
 
 | 数据 | 表 | 关键约束 |
 | --- | --- | --- |
-| 应用账号 | `users` | 邮箱唯一，密码保存 scrypt hash，验证邮箱并接受规则后激活，注销时匿名保留公开内容 |
-| 登录会话 | `sessions` | 数据库存 token hash；浏览器使用 HttpOnly / SameSite cookie |
+| 应用账号 | `users` | 用户名唯一，密码保存 scrypt hash，注销时匿名保留公开内容 |
+| 登录会话 | `sessions` | 数据库存 token hash，浏览器使用 HttpOnly 和 SameSite cookie，HTTPS 模式增加 Secure |
 | 邮箱操作 | `account_tokens`、`account_mail_requests` | 只存 token hash，限时单次消费，重设密码撤销旧会话 |
 | 分区与主动兴趣 | `categories`、`interests` | 每个账号对每个分区一条兴趣记录 |
 | 帖子 | `posts` | 服务端从会话决定作者；Category 与 Type 独立；UTC 时间 |
@@ -67,7 +67,7 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 | POST | `/api/posts/:id/reports` | 举报话题或该话题下的评论 |
 | GET / PATCH | `/api/moderation/reports` / `/api/moderation/reports/:id` | 审核员读取队列、隐藏或驳回 |
 
-成功返回结构化 JSON。失败返回 `{ error, code? }`。未登录 401、越权或尚未激活 403、不存在 404、关闭投票或冲突 409。邮件模块默认把链接写入私有 outbox，验证和重置使用 POST 消费链接。
+成功返回结构化 JSON。失败返回 `{ error, code? }`。未登录 401、越权或尚未激活 403、不存在 404、关闭投票或冲突 409。可选邮箱模式将链接写入私有 outbox，验证和重置使用 POST 消费链接。
 
 ## 当前规则边界
 
@@ -77,5 +77,5 @@ Rating 话题通过 `posts.rating_subject_id` 关联目录。分属不同话题�
 - Newest、Most upvoted、Popular、This week 和 For you 共用同一组主题数据。For you 以兴趣分区的周榜和全站热榜交替去重。
 - 图片上传检查格式和大小。未发布的文件仅上传者可读，发布到可见话题或保存为当前头像后可公开读取。隐藏或移除唯一公开引用会收回公开访问。旧版 HTTP(S) 图片地址仍可显示。
 - 当前全量读取适合小型课程项目数据，规模扩大后再分页和减少聚合查询。
-- 注册要求 `@sjsu.edu`，应用验证邮箱控制权。正式邮件发送待配置。
-- Cookie 当前用于本地 HTTP；上线前须结合正式域名、HTTPS、Secure cookie、邮件、样例账号禁用及运维配置处理。本批没有部署。
+- 默认账号用用户名和密码注册。可选的本地邮箱模式要求 `@sjsu.edu`，邮箱验证只确认地址控制权。正式邮件发送待配置。
+- Render 演示使用独立临时数据库和 HTTPS。样例人物仅用于展示内容，访客要参与需注册自己的演示账号。服务重启时重建样例。

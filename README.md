@@ -15,7 +15,7 @@ Open <http://localhost:3000>. This starts the frontend on port 3000 and the API 
 
 On the first API startup, the database is created in `server/.data/spartan-vibe.sqlite`. It survives refreshes and server restarts. This private directory is ignored by Git; do not commit it or delete it to fix display errors. Back up the whole data directory with the API stopped before experimenting with schema changes. Optional `DATA_DIR` is a process environment variable, not a `VITE_*` variable; `.env` files are not loaded automatically.
 
-Create your own account with an `@sjsu.edu` email, or use one of the local development fixtures:
+Open the feed as a guest. Use **Sign in** to create an account with a username and password or use a local development fixture:
 
 | Username | Password |
 | --- | --- |
@@ -24,11 +24,11 @@ Create your own account with an `@sjsu.edu` email, or use one of the local devel
 | jingfu | SpartanDemo2026! |
 | meron | SpartanDemo2026! |
 
-The sample accounts can participate immediately in local development. A new account enters a limited session. Request a verification link, then open the newest matching file in `server/.data/outbox/`, follow its `link`, and accept the community rules. Password reset messages use the same folder and require a verified email. The outbox stores test messages locally. Real email delivery requires a separate mail adapter. Email verification represents control of the address. Spartan Vibe accounts are independent of the SJSU identity system.
+New accounts can participate immediately and edit their display name, bio, avatar, and interests in Profile. The optional `ACCOUNT_MODE=email` setting enables local testing for verification and password reset using the private outbox. See the [local testing guide](docs/LOCAL_TESTING.md).
 
-## Read-only course showcase
+## Course demo
 
-Run `npm run build` and `npm run start:showcase`, then open <http://localhost:3002/>. This serves the built frontend and a read-only API using fictional examples. For classroom interaction, use the local development app on port 3000. The free Render setup and local verification steps are in the [showcase guide](docs/SHOWCASE_DEPLOYMENT.md).
+Run `npm run build` and `npm run start:demo`, then open <http://localhost:3003/>. This serves the built frontend with a separate database of fictional examples. Demo accounts and contributions reset on every restart. Run `npm run start:showcase` for the read-only version at <http://localhost:3002/>. See the [Render deployment guide](docs/SHOWCASE_DEPLOYMENT.md).
 
 ## Verify the core flow
 
