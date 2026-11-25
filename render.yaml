@@ -3,7 +3,7 @@ services:
     name: spartan-vibe-course-demo
     runtime: node
     plan: free
-    autoDeployTrigger: off
+    autoDeployTrigger: "off"
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run start:demo
     healthCheckPath: /api/health
