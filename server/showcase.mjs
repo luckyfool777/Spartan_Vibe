@@ -1,5 +1,6 @@
-import { readFile, realpath } from 'node:fs/promises';
-import { extname, resolve, sep } from 'node:path';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 
@@ -16,7 +17,7 @@ const TYPES = new Map([
   ['.woff2', 'font/woff2'],
 ]);
 
-export async function createShowcase() {
+async function builtUi() {
   const dist = fileURLToPath(new URL('../dist/', import.meta.url));
   const root = await realpath(dist).catch(() => null);
   if (!root) throw new Error('Build the showcase first with npm run build.');
@@ -24,40 +25,61 @@ export async function createShowcase() {
     throw new Error('Build the showcase first with npm run build.');
   });
 
+  return async function serveStatic(response, pathname, method) {
+    let path;
+    try {
+      path = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
+    } catch {
+      return false;
+    }
+    const segments = path.slice(1).split('/');
+    if (segments.some(segment => !segment || segment.startsWith('.') || /[\\:\0]/.test(segment))) return false;
+    const isBuildAsset = /^\/assets\/[^/]+$/.test(path);
+    const isLogo = path === '/assets/aistudio/image_b3b44c78.png';
+    if (path !== '/index.html' && !isBuildAsset && !isLogo) return false;
+    const mime = TYPES.get(extname(path).toLowerCase());
+    if (!mime) return false;
+
+    const file = await realpath(resolve(root, ...segments)).catch(() => null);
+    if (!file || !file.startsWith(root + sep)) return false;
+    const body = await readFile(file).catch(() => null);
+    if (!body) return false;
+    response.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': body.length,
+      'Cache-Control': mime.startsWith('text/html') ? 'no-cache' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+    });
+    response.end(method === 'HEAD' ? undefined : body);
+    return true;
+  };
+}
+
+export async function createShowcase() {
   return createApp({
     showcase: true,
-    // This configuration remains independent of local environment values.
     appUrl: 'http://localhost:3002/',
-    async serveStatic(response, pathname, method) {
-      let path;
-      try {
-        path = decodeURIComponent(pathname === '/' ? '/index.html' : pathname);
-      } catch {
-        return false;
-      }
-      const segments = path.slice(1).split('/');
-      if (segments.some(segment => !segment || segment.startsWith('.') || /[\\:\0]/.test(segment))) return false;
-      const isBuildAsset = /^\/assets\/[^/]+$/.test(path);
-      const isLogo = path === '/assets/aistudio/image_b3b44c78.png';
-      if (path !== '/index.html' && !isBuildAsset && !isLogo) return false;
-      const mime = TYPES.get(extname(path).toLowerCase());
-      if (!mime) return false;
-
-      const file = await realpath(resolve(root, ...segments)).catch(() => null);
-      if (!file || !file.startsWith(root + sep)) return false;
-      const body = await readFile(file).catch(() => null);
-      if (!body) return false;
-      response.writeHead(200, {
-        'Content-Type': mime,
-        'Content-Length': body.length,
-        'Cache-Control': mime.startsWith('text/html') ? 'no-cache' : 'public, max-age=3600',
-        'X-Content-Type-Options': 'nosniff',
-        'X-Robots-Tag': 'noindex, nofollow',
-        'X-Frame-Options': 'DENY',
-        'Referrer-Policy': 'no-referrer',
-      });
-      response.end(method === 'HEAD' ? undefined : body);
-      return true;
-    },
+    serveStatic: await builtUi(),
   });
+}
+
+export async function createCourseDemo(appUrl) {
+  const serveStatic = await builtUi();
+  const dataDir = await mkdtemp(join(tmpdir(), 'spartan-vibe-course-'));
+  try {
+    const app = await createApp({ dataDir, appUrl, moderatorIds: [], courseDemo: true, emailVerification: false, serveStatic });
+    return {
+      ...app,
+      async close() {
+        await app.close();
+        await rm(dataDir, { recursive: true, force: true });
+      },
+    };
+  } catch (error) {
+    await rm(dataDir, { recursive: true, force: true });
+    throw error;
+  }
 }

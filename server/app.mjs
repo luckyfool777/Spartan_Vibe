@@ -59,11 +59,11 @@ async function readJson(request) {
   return data;
 }
 
-function checkOrigin(request) {
+function checkOrigin(request, publicOrigin) {
   const origin = request.headers.origin;
   requireValue(request.headers['sec-fetch-site'] !== 'cross-site', 'Cross-site requests are not allowed.', 403);
   if (!origin) return; // CLI/test clients do not attach an Origin header.
-  const allowed = [`http://${request.headers.host}`, 'http://localhost:3000', 'http://127.0.0.1:3000'];
+  const allowed = publicOrigin ? [publicOrigin] : [`http://${request.headers.host}`, 'http://localhost:3000', 'http://127.0.0.1:3000'];
   requireValue(allowed.includes(origin), 'This origin is not allowed.', 403);
 }
 
@@ -83,18 +83,24 @@ export async function createApp({
   mailService = createLocalMailService(dataDir),
   moderatorIds = process.env.LOCAL_MODERATOR === 'meron' ? ['demo-meron'] : [],
   showcase = false,
+  courseDemo = false,
+  emailVerification = process.env.ACCOUNT_MODE === 'email',
   serveStatic,
 } = {}) {
   const db = openDatabase(dataDir, { inMemory: showcase });
-  await seedDatabase(db, now(), { showcase });
+  await seedDatabase(db, now(), { showcase: showcase || courseDemo });
   const ratings = createRatings(db, now);
-  if (showcase) seedShowcase(db, now());
+  if (showcase || courseDemo) seedShowcase(db, now());
   const moderation = createModeration(db, now);
   const media = showcase ? null : createMediaService({ db, dataDir, now });
   const moderators = new Set(moderatorIds);
-  const accounts = showcase ? null : createAccountService({ db, mailService, now, appUrl });
+  const accounts = !showcase && emailVerification ? createAccountService({ db, mailService, now, appUrl }) : null;
+  const secureCookie = new URL(appUrl).protocol === 'https:';
+  const publicOrigin = secureCookie ? new URL(appUrl).origin : null;
+  const accountSettings = { emailVerification, courseDemo };
   const fallbackPasswordHash = showcase ? null : await hashPassword(randomUUID());
   const loginAttempts = new Map();
+  const registerAttempts = new Map();
 
   function readUser(userId) {
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
@@ -103,9 +109,9 @@ export async function createApp({
       id: row.id,
       username: row.username,
       displayName: row.display_name,
-      email: row.email,
+      email: row.email.endsWith('@accounts.invalid') ? undefined : row.email,
       emailVerified: Boolean(row.email_verified),
-      canParticipate: row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
+      canParticipate: !emailVerification || row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
       canModerate: moderators.has(row.id),
       joinedAt: row.created_at,
       avatar: row.avatar,
@@ -242,16 +248,20 @@ export async function createApp({
   }
 
   function throttleLogin(request, username) {
-    const timestamp = now();
-    for (const [key, value] of loginAttempts) if (value.until <= timestamp) loginAttempts.delete(key);
     const key = `${request.socket.remoteAddress}:${username}`;
-    const entry = loginAttempts.get(key) || { count: 0, until: timestamp + 15 * 60000 };
-    requireValue(entry.count < 10, 'Too many sign-in attempts. Try again in 15 minutes.', 429, 'RATE_LIMITED');
-    // A small local project should not accumulate an unbounded attempt map.
-    if (loginAttempts.size >= 2000 && !loginAttempts.has(key)) loginAttempts.delete(loginAttempts.keys().next().value);
-    entry.count++;
-    loginAttempts.set(key, entry);
+    throttle(loginAttempts, key, 10, 15 * 60000, 'Too many sign-in attempts. Try again in 15 minutes.');
     return key;
+  }
+
+  function throttle(attempts, key, limit, windowMs, message) {
+    const timestamp = now();
+    for (const [candidate, value] of attempts) if (value.until <= timestamp) attempts.delete(candidate);
+    const entry = attempts.get(key) || { count: 0, until: timestamp + windowMs };
+    requireValue(entry.count < limit, message, 429, 'RATE_LIMITED');
+    // A small local project should not accumulate an unbounded attempt map.
+    if (attempts.size >= 2000 && !attempts.has(key)) attempts.delete(attempts.keys().next().value);
+    entry.count++;
+    attempts.set(key, entry);
   }
 
   const showcaseBrowse = showcase ? readBrowseData(null) : null;
@@ -271,10 +281,10 @@ export async function createApp({
         if (path === '/api/browse') return send(response, 200, showcaseBrowse);
         throw new ApiError(404, 'Endpoint not found.');
       }
-      if (!['GET', 'HEAD'].includes(method)) checkOrigin(request);
+      if (!['GET', 'HEAD'].includes(method)) checkOrigin(request, publicOrigin);
       const userId = sessionUserId(db, request, now());
       if (method === 'GET' && path === '/api/health') return send(response, 200, { ok: true, storage: 'sqlite' });
-      if (method === 'GET' && path === '/api/session') return send(response, 200, { user: userId ? readUser(userId) : null });
+      if (method === 'GET' && path === '/api/session') return send(response, 200, { user: userId ? readUser(userId) : null, ...accountSettings });
       if (method === 'GET' && path === '/api/browse') return send(response, 200, readBrowseData(null));
       const mediaMatch = path.match(/^\/api\/media\/([^/]+)$/);
       if (mediaMatch && (method === 'GET' || method === 'HEAD')) {
@@ -293,70 +303,76 @@ export async function createApp({
       if (method === 'POST' && path === '/api/auth/register') {
         const body = await readJson(request);
         const id = randomUUID();
-        const username = body.username === undefined
+        const username = emailVerification && body.username === undefined
           ? 'student_' + id.replaceAll('-', '').slice(0, 16)
           : text(body.username, 'Username', 24).toLowerCase();
         requireValue(/^[a-z0-9_]{3,24}$/.test(username), 'Username must be 3–24 letters, numbers, or underscores.');
-        const displayName = text(body.displayName, 'Display name', 60);
+        const displayName = text(emailVerification ? body.displayName : body.displayName ?? username, 'Display name', 30);
         requireValue(displayName.length >= 2 && displayName.length <= 30, 'Display name must be 2–30 characters.');
-        const email = text(body.email, 'Email', 254).toLowerCase();
-        requireValue(/^[^\s@]+@sjsu\.edu$/.test(email), 'Enter an @sjsu.edu email address.');
+        const email = emailVerification ? text(body.email, 'Email', 254).toLowerCase() : `${id}@accounts.invalid`;
+        requireValue(!emailVerification || /^[^\s@]+@sjsu\.edu$/.test(email), 'Enter an @sjsu.edu email address.');
         requireValue(typeof body.password === 'string' && body.password.length >= 8 && body.password.length <= 128,
           'Password must be 8–128 characters.');
+        if (courseDemo) throttle(registerAttempts, request.socket.remoteAddress, 30, 60000, 'Too many sign-ups. Try again in a minute.');
         const passwordHash = await hashPassword(body.password);
         try {
           db.prepare(`INSERT INTO users (id, username, display_name, email, password_hash, avatar, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?)`)
             .run(id, username, displayName, email, passwordHash, Array.from(displayName)[0].toUpperCase(), new Date(now()).toISOString());
         } catch (error) {
-          if (error.code === 'ERR_SQLITE_ERROR' && error.message.includes('UNIQUE constraint')) throw new ApiError(409, 'That username or email is already registered.', 'ACCOUNT_EXISTS');
+          if (error.code === 'ERR_SQLITE_ERROR' && error.message.includes('UNIQUE constraint')) throw new ApiError(409,
+            emailVerification ? 'That username or email is already registered.' : 'That username is already registered.', 'ACCOUNT_EXISTS');
           throw error;
         }
-        revokeSession(db, request, response);
-        issueSession(db, id, now(), response);
+        revokeSession(db, request, response, secureCookie);
+        issueSession(db, id, now(), response, secureCookie);
         return send(response, 201, { user: readUser(id) });
       }
 
       if (method === 'POST' && path === '/api/auth/login') {
         const body = await readJson(request);
-        const username = text(body.email ?? body.username, 'Email', 254).toLowerCase();
+        const username = text(body.username ?? body.email, emailVerification ? 'Email' : 'Username', 254).toLowerCase();
         requireValue(typeof body.password === 'string' && body.password.length > 0 && body.password.length <= 128, 'Enter your password.');
         const key = throttleLogin(request, username);
-        const row = db.prepare("SELECT * FROM users WHERE deleted_at IS NULL AND (email = ? OR (id LIKE 'demo-%' AND username = ?))").get(username, username);
+        const row = db.prepare(`SELECT * FROM users WHERE deleted_at IS NULL AND password_hash <> 'disabled'
+          AND (email = ? OR (username = ? AND (? = 0 OR id LIKE 'demo-%')))`)
+          .get(username, username, Number(emailVerification));
         const valid = await checkPassword(body.password, row?.password_hash || fallbackPasswordHash);
         const currentHash = row && db.prepare('SELECT password_hash FROM users WHERE id = ?').get(row.id)?.password_hash;
-        requireValue(row && valid && currentHash === row.password_hash, 'Incorrect email or password.', 401, 'INVALID_CREDENTIALS');
+        requireValue(row && valid && currentHash === row.password_hash,
+          emailVerification ? 'Incorrect email or password.' : 'Incorrect username or password.', 401, 'INVALID_CREDENTIALS');
         loginAttempts.delete(key);
-        revokeSession(db, request, response);
-        issueSession(db, row.id, now(), response);
+        revokeSession(db, request, response, secureCookie);
+        issueSession(db, row.id, now(), response, secureCookie);
         return send(response, 200, { user: readUser(row.id) });
       }
 
       if (method === 'POST' && path === '/api/auth/logout') {
         await readJson(request);
-        revokeSession(db, request, response);
+        revokeSession(db, request, response, secureCookie);
         return send(response, 200, { ok: true });
       }
 
-      if (method === 'POST' && path === '/api/auth/request-verification') {
+      if (method === 'POST' && path === '/api/auth/request-verification' && accounts) {
         requireValue(userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
         await readJson(request);
         return send(response, 200, await accounts.requestVerification(userId, request.socket.remoteAddress));
       }
-      if (method === 'POST' && path === '/api/auth/forgot-password') {
+      if (method === 'POST' && path === '/api/auth/forgot-password' && accounts) {
         const body = await readJson(request);
         return send(response, 200, await accounts.requestReset(body.email, request.socket.remoteAddress));
       }
-      if (method === 'POST' && path === '/api/auth/verify-email') {
+      if (method === 'POST' && path === '/api/auth/verify-email' && accounts) {
         const body = await readJson(request);
         accounts.verify(body.token, body.acceptedRules);
         return send(response, 200, { ok: true });
       }
-      if (method === 'POST' && path === '/api/auth/reset-password') {
+      if (method === 'POST' && path === '/api/auth/reset-password' && accounts) {
         const body = await readJson(request);
         await accounts.resetPassword(body.token, body.password);
         return send(response, 200, { ok: true });
       }
+      if (path.startsWith('/api/auth/')) throw new ApiError(404, 'Endpoint not found.');
 
       requireValue(userId, 'Please sign in to continue.', 401, 'AUTH_REQUIRED');
       const viewer = readUser(userId);
@@ -372,7 +388,7 @@ export async function createApp({
             db.prepare('DELETE FROM ' + table + ' WHERE user_id = ?').run(userId);
           }
         });
-        revokeSession(db, request, response);
+        revokeSession(db, request, response, secureCookie);
         return send(response, 200, { ok: true });
       }
       requireValue(viewer?.canParticipate, 'Verify your email and accept the community rules to continue.', 403, 'ACTIVATION_REQUIRED');

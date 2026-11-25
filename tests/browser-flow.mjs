@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect as playwrightExpect } from '@playwright/test';
@@ -30,24 +30,20 @@ function launchOptions() {
 }
 
 async function register(page, username, name) {
-  const originalUrl = new URL(page.url());
-  const email = username + '@sjsu.edu';
+  const returnUrl = new URL(page.url());
+  returnUrl.searchParams.delete('view');
+  await expect(page.getByRole('button', { name: 'Forgot password?' })).toHaveCount(0);
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Display name', { exact: true }).fill(name);
-  await page.getByLabel('Email', { exact: true }).fill(email);
+  await expect(page.getByLabel('Email', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Username', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill('BrowserTest2026!');
   await page.getByRole('button', { name: 'Create Account', exact: true }).click();
-  await page.getByRole('button', { name: 'Request verification link', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('private local outbox');
-  const outbox = join(dataDir, 'outbox');
-  const mail = await Promise.all((await readdir(outbox)).map(async file => JSON.parse(await readFile(join(outbox, file), 'utf8'))));
-  const link = new URL(mail.find(item => item.to === email && item.purpose === 'verify').link);
-  await page.goto(link.pathname + link.search);
-  await page.getByRole('checkbox', { name: 'I accept the community rules.' }).check();
-  await page.getByRole('button', { name: 'Verify and activate', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('your account is active');
-  await page.goto(originalUrl.pathname + originalUrl.search);
+  await expect(page).toHaveURL(returnUrl.href);
   await expect(page.getByRole('button', { name: 'Create Post', exact: true }).first()).toBeVisible();
+  assert.equal((await state(page)).user.email, undefined);
+  const result = await page.request.patch('/api/profile', { data: { displayName: name } });
+  assert.equal(result.status(), 200);
+  await page.reload();
 }
 
 async function state(page) {
@@ -66,7 +62,7 @@ async function noHorizontalOverflow(page, label) {
 }
 
 try {
-  api = await createApp({ dataDir, moderatorIds: ['demo-meron'] });
+  api = await createApp({ dataDir, moderatorIds: ['demo-meron'], emailVerification: false });
   await new Promise((resolve, reject) => {
     api.server.once('error', reject);
     api.server.listen(0, '127.0.0.1', resolve);
@@ -88,6 +84,8 @@ try {
   }
   await Promise.all([a.goto('/'), b.goto('/')]);
   const suffix = Date.now().toString(36);
+  await expect(a.getByRole('heading', { name: 'Where do you study between classes?', exact: true })).toBeVisible();
+  await a.getByRole('button', { name: 'Sign in', exact: true }).first().click();
   await register(a, `testa_${suffix}`, 'Campus Creator');
   await noHorizontalOverflow(a, 'Mobile feed');
 
@@ -309,7 +307,7 @@ try {
   await b.getByRole('button', { name: 'Close account', exact: true }).click();
   await expect(b.getByRole('button', { name: 'Confirm account closure' })).toBeVisible();
   await b.getByRole('button', { name: 'Confirm account closure' }).click();
-  await expect(b.getByRole('heading', { name: 'Spartan ID Pass' })).toBeVisible();
+  await expect(b.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
   await a.goto(filteredURL);
   await a.getByRole('heading', { name: title, exact: true, level: 2 }).click();
   await expect(a.getByRole('dialog').getByText('Deleted user', { exact: true })).toBeVisible();
@@ -344,7 +342,8 @@ try {
   await expect(reportForm).toHaveCount(0);
   await expect(a.getByText('Report received', { exact: true })).toBeVisible();
 
-  await b.getByLabel('SJSU email or sample username').fill('meron');
+  await b.getByRole('button', { name: 'Sign in', exact: true }).first().click();
+  await b.getByLabel('Username', { exact: true }).fill('meron');
   await b.getByLabel('Password', { exact: true }).fill('SpartanDemo2026!');
   await b.getByRole('button', { name: 'Sign In to Spartan Vibe', exact: true }).click();
   await b.getByRole('button', { name: 'Moderation', exact: true }).click();

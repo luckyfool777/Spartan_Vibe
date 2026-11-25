@@ -5,7 +5,7 @@ import { api } from '../api';
 import { navigate } from '../lib/navigation';
 
 export const LoginPage: React.FC = () => {
-  const { login, register } = useApp();
+  const { login, register, emailVerification, isCourseDemo } = useApp();
   const [isRegistering, setIsRegistering] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const [notice, setNotice] = useState('');
@@ -25,7 +25,9 @@ export const LoginPage: React.FC = () => {
       if (isRecovering) {
         setNotice((await api.forgotPassword(email.trim())).message);
       } else if (isRegistering) {
-        await register({ password, displayName: displayName.trim(), email: email.trim() });
+        await register(emailVerification
+          ? { password, displayName: displayName.trim(), email: email.trim() }
+          : { password, username: username.trim() });
       } else {
         await login(username.trim(), password);
       }
@@ -83,9 +85,9 @@ export const LoginPage: React.FC = () => {
         {notice && <p role="status" className="rounded-xl bg-blue-50 p-3 text-xs text-[#0055a2]">{notice}</p>}
 
         <form onSubmit={handleSubmit} className="space-y-3">
-          {!isRecovering && !isRegistering && <div>
+          {!isRecovering && (!isRegistering || !emailVerification) && <div>
             <label htmlFor="account-username" className="block text-xs font-bold text-slate-700 mb-1">
-              SJSU email or sample username
+              {emailVerification ? 'SJSU email or sample username' : 'Username'}
             </label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -95,24 +97,25 @@ export const LoginPage: React.FC = () => {
                 required
                 autoComplete="username"
                 minLength={isRegistering ? 3 : undefined}
-                maxLength={254}
+                maxLength={isRegistering ? 24 : 254}
                 pattern={isRegistering ? '[a-zA-Z0-9_]+' : undefined}
                 disabled={isSubmitting}
                 value={username}
                 onChange={event => setUsername(event.target.value)}
-                placeholder="you@sjsu.edu"
+                placeholder={emailVerification ? 'you@sjsu.edu' : 'Enter your username'}
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:bg-white focus:outline-none focus:border-[#0055a2] focus:ring-1 focus:ring-[#0055a2]"
               />
             </div>
+            {isRegistering && <p className="mt-1.5 text-[10px] text-slate-500">Use 3–24 letters, numbers, or underscores. Your username will be public.</p>}
           </div>}
 
-          {isRegistering && !isRecovering && (
+          {emailVerification && isRegistering && !isRecovering && (
               <div>
                 <label htmlFor="account-display-name" className="block text-xs font-bold text-slate-700 mb-1">Display name</label>
                 <input id="account-display-name" required minLength={2} maxLength={30} autoComplete="nickname" value={displayName} onChange={event => setDisplayName(event.target.value)} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:outline-none focus:border-[#0055a2]" />
               </div>
           )}
-          {(isRegistering || isRecovering) && (
+          {emailVerification && (isRegistering || isRecovering) && (
               <div>
                 <label htmlFor="account-email" className="block text-xs font-bold text-slate-700 mb-1">Email</label>
                 <input id="account-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:outline-none focus:border-[#0055a2]" />
@@ -155,17 +158,17 @@ export const LoginPage: React.FC = () => {
         {!isRecovering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRegistering(value => !value); setErrorMessage(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           {isRegistering ? 'Already have an account? Sign in' : 'New here? Create an account'}
         </button>}
-        {!isRegistering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRecovering(value => !value); setErrorMessage(''); setNotice(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
+        {emailVerification && !isRegistering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRecovering(value => !value); setErrorMessage(''); setNotice(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           {isRecovering ? 'Back to sign in' : 'Forgot password?'}
         </button>}
-        <button type="button" disabled={isSubmitting} onClick={() => navigate({ tab: 'feed', view: null })} className="w-full text-xs font-bold text-[#0055a2] hover:underline">
+        <button type="button" disabled={isSubmitting} onClick={() => navigate({ view: null }, true)} className="w-full text-xs font-bold text-[#0055a2] hover:underline">
           Browse as guest
         </button>
 
         <p className="text-[10px] text-center text-slate-400 border-t border-slate-100 pt-3">
-          These are Spartan Vibe accounts. This app does not connect to SJSU authentication or verify student enrollment.
+          {isCourseDemo ? 'Use a demo username and password. Demo accounts reset when the service restarts.' : 'Use a Spartan Vibe account for this campus community.'}
         </p>
-        {import.meta.env.DEV && <details className="text-[10px] text-slate-500">
+        {import.meta.env.DEV && !isCourseDemo && <details className="text-[10px] text-slate-500">
           <summary className="cursor-pointer">Local development sample accounts</summary>
           <p className="mt-1">skye, hoang, jingfu, meron · Password: SpartanDemo2026!</p>
         </details>}

@@ -161,8 +161,6 @@ export interface EditPostInput {
   mediaUrl?: string | null;
 }
 
-export interface RegisterInput {
-  displayName: string;
-  email: string;
-  password: string;
-}
+export type RegisterInput =
+  | { username: string; password: string }
+  | { email: string; displayName: string; password: string };

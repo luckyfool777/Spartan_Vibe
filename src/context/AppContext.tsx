@@ -28,6 +28,8 @@ interface AppContextType {
   toasts: ToastMessage[];
   isAuthenticated: boolean;
   isShowcase: boolean;
+  isCourseDemo: boolean;
+  emailVerification: boolean;
   isLoading: boolean;
   loadError: string | null;
   login: (username: string, password: string) => Promise<void>;
@@ -76,6 +78,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [data, setData] = useState<AppState>(EMPTY_DATA);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isShowcase, setIsShowcase] = useState(false);
+  const [isCourseDemo, setIsCourseDemo] = useState(false);
+  const [emailVerification, setEmailVerification] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState(() => params());
@@ -140,6 +144,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void api.session().then(async session => {
       if (disposed) return;
       setIsShowcase(Boolean(session.showcase));
+      setIsCourseDemo(Boolean(session.courseDemo));
+      setEmailVerification(Boolean(session.emailVerification));
       if (session.user?.canParticipate === false) {
         setData({ ...EMPTY_DATA, user: session.user });
         setIsAuthenticated(true);
@@ -222,7 +228,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const feedSort = (['new', 'top', 'hot', 'weekly', 'recommended', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
   return <AppContext.Provider value={{
-    ...data, isAuthenticated, isShowcase, isLoading, loadError, toasts,
+    ...data, isAuthenticated, isShowcase, isCourseDemo, emailVerification, isLoading, loadError, toasts,
     activePhalanxId: url.get('category'), feedSort, searchQuery: url.get('q') || '', selectedPost,
     isCreatePostOpen, editingPost, initialCreateType, isRankGuideOpen, awardModalPostId: null,
     login: (username, password) => authenticate(() => api.login(username, password)),
@@ -231,7 +237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await api.logout();
         clearSession();
-        navigate({ post: null, tab: null, view: 'login' }, true);
+        navigate({ post: null, profile: null, tab: 'feed', view: null }, true);
         await loadGuest();
       }
       catch (error) { showToast('Could not sign out', (error as Error).message); }
@@ -240,7 +246,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closeAccount: async () => {
       await api.closeAccount();
       clearSession();
-      navigate({ tab: null, post: null, view: 'login' }, true);
+      navigate({ tab: 'feed', post: null, profile: null, view: null }, true);
       await loadGuest();
       showToast('Account closed', 'Existing contributions are shown as Deleted user.', 'success');
     },

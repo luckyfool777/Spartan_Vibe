@@ -1,11 +1,11 @@
 services:
   - type: web
-    name: spartan-vibe-showcase
+    name: spartan-vibe-course-demo
     runtime: node
     plan: free
     autoDeployTrigger: off
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm run start:showcase
+    startCommand: npm run start:demo
     healthCheckPath: /api/health
     envVars:
       - key: HOST

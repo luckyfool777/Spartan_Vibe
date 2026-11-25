@@ -47,10 +47,10 @@ export interface PublicProfile {
 }
 
 export const api = {
-  session: () => request<{ user: UserProfile | null; showcase?: boolean }>('/session'),
+  session: () => request<{ user: UserProfile | null; showcase?: boolean; emailVerification?: boolean; courseDemo?: boolean }>('/session'),
   state: () => request<AppState>('/state'),
   browse: () => request<Omit<AppState, 'user'>>('/browse'),
-  login: (email: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { email, password }),
+  login: (username: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { username, password }),
   register: (input: RegisterInput) => request<{ user: UserProfile }>('/auth/register', 'POST', input),
   logout: () => request('/auth/logout', 'POST', {}),
   closeAccount: () => request('/profile', 'DELETE', { confirm: true }),

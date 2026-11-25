@@ -12,7 +12,7 @@ test('persistent multi-user campus API', async t => {
   let app;
   let baseUrl;
   async function start() {
-    app = await createApp({ dataDir, now: () => timestamp, moderatorIds: ['demo-meron'] });
+    app = await createApp({ dataDir, now: () => timestamp, moderatorIds: ['demo-meron'], emailVerification: true });
     await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${app.server.address().port}`;
   }

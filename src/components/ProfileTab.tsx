@@ -71,6 +71,7 @@ export const ProfileTab: React.FC = () => {
           <UserAvatar name={user.displayName} avatar={user.avatar} size="xl" className="shadow-md" />
         </div>
         <h2 className="font-spartan font-bold text-base text-slate-900">{user.displayName}</h2>
+        <p className="text-xs text-slate-600 mt-1">@{user.username}</p>
         {user.joinedAt && <p className="text-xs text-slate-500 mt-1">Joined {new Date(user.joinedAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>}
         {user.bio && <p className="text-xs text-slate-600 whitespace-pre-line break-words mt-3">{user.bio}</p>}
         {user.emailVerified && (

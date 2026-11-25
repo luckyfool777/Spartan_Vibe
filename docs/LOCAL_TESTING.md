@@ -4,12 +4,14 @@
 
 | 字段 | 值 |
 | --- | --- |
-| SJSU email or sample username | `skye`、`hoang`、`jingfu` 或 `meron` |
+| Username | `skye`、`hoang`、`jingfu` 或 `meron` |
 | Password | `SpartanDemo2026!` |
 
-这些开发账号已能参与，适合验证跨账号行为。可在普通窗口登录 `skye`，在无痕窗口登录 `hoang`。如果当前卡在激活页面，先点 **Sign out** 回到登录表单。两个普通窗口通常共用 cookie。
+首页直接显示 Feed。点 **Sign in** 打开 **Spartan ID Pass**，用上面的预置账号登录，或者选择 **Create an account** 自己注册。默认只需要用户名和密码，注册后即可参与。可在普通窗口登录 `skye`，在无痕窗口登录 `hoang`。两个普通窗口通常共用 cookie。
 
-## 验证邮箱与密码恢复
+## 选测邮箱验证与密码恢复
+
+下面的步骤适用于可选的本地邮件模式。先停掉开发服务，再用 PowerShell 运行 `$env:ACCOUNT_MODE = 'email'` 和 `npm run dev`。用一个新的邮箱模式账号测试。验证结束后运行 `Remove-Item Env:ACCOUNT_MODE` 并重启服务，恢复用户名密码模式。
 
 1. 用一个未注册的 `@sjsu.edu` 地址在本地注册，点击 **Request verification link**。
 2. 在项目目录用资源管理器打开 `server/.data/outbox/`，或者在 PowerShell 执行 `explorer .\server\.data\outbox`。如果配置了 `DATA_DIR`，改为打开该目录下的 `outbox`。
@@ -29,7 +31,7 @@
 
 ## 访客和举报审核
 
-1. 在无痕窗口打开首页，点 **Browse as guest**。可搜索、筛选、打开评分榜和帖子。分享链接可以直接打开详情。点 **Sign in to participate** 并登录后会回到原帖。
+1. 在无痕窗口打开首页。可搜索、筛选、打开评分榜和帖子。分享链接可以直接打开详情。点 **Sign in to participate** 并登录后会回到原帖。退出后回到公开 Feed。
 2. 用 `skye` 或 `hoang` 登录，先创建一个专门用于测试的话题。在帖子点旗标，或在评论下点 **Report**。选原因后提交，同账号重复举报同一未处理内容仍只会生成一条。
 3. 审核权限默认关闭。要在本机开启，先停止已有服务，在 PowerShell 中运行：
 

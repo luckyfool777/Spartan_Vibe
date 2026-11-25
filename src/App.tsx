@@ -33,6 +33,8 @@ const MainApp: React.FC = () => {
     editingPost,
     isAuthenticated,
     isShowcase,
+    isCourseDemo,
+    emailVerification,
     isLoading,
     loadError,
     refresh,
@@ -46,7 +48,7 @@ const MainApp: React.FC = () => {
     return ['feed', 'polls', 'communities', 'profile', 'rankings', 'moderation'].includes(tab || '') ? tab as MobileTab : 'feed';
   };
   const [requestedTab, updateActiveTab] = useState<MobileTab>(readTab);
-  const activeTab = isShowcase && (requestedTab === 'profile' || requestedTab === 'moderation') ? 'feed' : requestedTab;
+  const activeTab = !isAuthenticated && (requestedTab === 'profile' || requestedTab === 'moderation') ? 'feed' : requestedTab;
   const [contentType, setContentType] = useState(() => params().get('type') || 'all');
   const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null, profile: null, subject: null });
   useEffect(() => {
@@ -58,13 +60,10 @@ const MainApp: React.FC = () => {
 
   const account = params().get('account');
   if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
-  if (!isShowcase && (account === 'verify' || account === 'reset')) {
+  if (emailVerification && (account === 'verify' || account === 'reset')) {
     return <AccountActionPage action={account} token={params().get('token') || ''} />;
   }
-  const guestBrowsing = isShowcase || params().get('view') !== 'login' && (
-    Boolean(params().get('tab')) || Boolean(params().get('post')) || location.hash.startsWith('#post-')
-  );
-  if (!isAuthenticated && !guestBrowsing) {
+  if (!isAuthenticated && !isShowcase && params().get('view') === 'login') {
     return (
       <div className="min-h-screen bg-[#f4f7fb]">
         {loadError && <div role="alert" className="p-3 text-center text-sm text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline">Retry</button></div>}
@@ -130,6 +129,10 @@ const MainApp: React.FC = () => {
         {isShowcase && <aside aria-label="Showcase information" className="mb-3 rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs text-slate-700">
           <strong className="text-[#0055a2]">Read-only course showcase</strong>
           <p className="mt-0.5">Browse sample posts, poll results, and ratings.</p>
+        </aside>}
+        {isCourseDemo && <aside aria-label="Course demo information" className="mb-3 rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs text-slate-700">
+          <strong className="text-[#0055a2]">Course demo</strong>
+          <p className="mt-0.5">Browse as a guest or sign in to participate. Demo accounts and posts reset when the service restarts.</p>
         </aside>}
         {loadError && <div role="alert" className="mb-3 p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline font-bold">Retry</button></div>}
         {params().get('post') && !posts.some(post => post.id === params().get('post')) && !loadError && <div role="status" className="mb-3 p-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">This post is unavailable or has been deleted. <button onClick={() => navigate({ post: null }, true)} className="text-[#0055a2] underline">Back to feed</button></div>}
