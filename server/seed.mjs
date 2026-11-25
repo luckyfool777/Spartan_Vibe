@@ -14,21 +14,24 @@ const categories = [
 ];
 
 /** Development fixtures only; votes and member counts are never fabricated. */
-export async function seedDatabase(db, now) {
+export async function seedDatabase(db, now, { showcase = false } = {}) {
   if (db.prepare("SELECT value FROM app_metadata WHERE key = 'seed_version'").get()) return;
-  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const passwordHash = showcase ? 'disabled' : await hashPassword(DEMO_PASSWORD);
   const timestamp = new Date(now).toISOString();
   transaction(db, () => {
     const insertUser = db.prepare(`INSERT INTO users
       (id, username, display_name, email, password_hash, avatar, bio, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    for (const [username, displayName] of [['skye', 'Skye'], ['hoang', 'Hoang'], ['jingfu', 'Jingfu'], ['meron', 'Meron']]) {
-      insertUser.run(`demo-${username}`, username, displayName, `${username}@example.test`, passwordHash,
-        displayName[0], 'Development sample account', timestamp);
+    const samples = [['skye', 'Skye', 'Riley', 'riley'], ['hoang', 'Hoang', 'Jordan', 'jordan'], ['jingfu', 'Jingfu', 'Casey', 'casey'], ['meron', 'Meron', 'Avery', 'avery']];
+    for (const [account, localName, publicName, publicUsername] of samples) {
+      const username = showcase ? publicUsername : account;
+      const displayName = showcase ? publicName : localName;
+      insertUser.run(`demo-${account}`, username, displayName, `${username}@example.test`, passwordHash,
+        displayName[0], showcase ? 'Fictional showcase profile' : 'Development sample account', timestamp);
     }
     const insertCategory = db.prepare('INSERT INTO categories (id, name, tagline, description, icon) VALUES (?, ?, ?, ?, ?)');
     categories.forEach(category => insertCategory.run(...category));
-    const samples = [
+    const samplePosts = [
       ['sample-study-spaces', 'sjsu_campus', 'skye', 'Where do you study between classes?',
         'I have a two-hour gap near Tower Hall. Which quiet spaces do you recommend?', 'text'],
       ['sample-parking-poll', 'sjsu_parking', 'hoang', 'How do you usually get to SJSU?',
@@ -41,7 +44,7 @@ export async function seedDatabase(db, now) {
     const insertPost = db.prepare(`INSERT INTO posts
       (id, category_id, author_id, title, content, type, created_at, expires_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    samples.forEach(([id, categoryId, author, title, content, type], index) => {
+    samplePosts.forEach(([id, categoryId, author, title, content, type], index) => {
       insertPost.run(id, categoryId, `demo-${author}`, title, content, type,
         new Date(now - (index + 1) * 3600000).toISOString(), type === 'poll' ? new Date(now + 7 * 86400000).toISOString() : null);
       if (type === 'poll') {

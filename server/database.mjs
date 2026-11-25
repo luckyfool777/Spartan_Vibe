@@ -2,9 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function openDatabase(dataDir) {
-  mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(join(dataDir, 'spartan-vibe.sqlite'));
+export function openDatabase(dataDir, { inMemory = false } = {}) {
+  if (!inMemory) mkdirSync(dataDir, { recursive: true });
+  const db = new DatabaseSync(inMemory ? ':memory:' : join(dataDir, 'spartan-vibe.sqlite'));
   db.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA journal_mode = WAL;

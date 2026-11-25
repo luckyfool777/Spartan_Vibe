@@ -190,7 +190,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
 };
 
 export const PostDetailModal: React.FC = () => {
-  const { selectedPost, setSelectedPost, addComment, user, isAuthenticated } = useApp();
+  const { selectedPost, setSelectedPost, addComment, user, isAuthenticated, isShowcase } = useApp();
   const [commentText, setCommentText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState('');
@@ -304,7 +304,7 @@ export const PostDetailModal: React.FC = () => {
           >
             <Send className="w-4 h-4" />
           </button>
-        </form> : <div className="text-center">
+        </form> : isShowcase ? <p className="py-2 text-center text-xs text-slate-600">Sample content · Read-only showcase</p> : <div className="text-center">
           <button onClick={() => navigate({ view: 'login', post: selectedPost.id })} className="rounded-full bg-[#0055a2] px-4 py-2 text-xs font-bold text-white">Sign in to participate</button>
         </div>}
       </div>

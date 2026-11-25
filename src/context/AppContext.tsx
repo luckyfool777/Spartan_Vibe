@@ -27,6 +27,7 @@ interface AppContextType {
   awardModalPostId: string | null;
   toasts: ToastMessage[];
   isAuthenticated: boolean;
+  isShowcase: boolean;
   isLoading: boolean;
   loadError: string | null;
   login: (username: string, password: string) => Promise<void>;
@@ -74,6 +75,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [data, setData] = useState<AppState>(EMPTY_DATA);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isShowcase, setIsShowcase] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState(() => params());
@@ -137,6 +139,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let disposed = false;
     void api.session().then(async session => {
       if (disposed) return;
+      setIsShowcase(Boolean(session.showcase));
       if (session.user?.canParticipate === false) {
         setData({ ...EMPTY_DATA, user: session.user });
         setIsAuthenticated(true);
@@ -160,14 +163,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Refresh shared results every 10 seconds and when returning to the app.
   useEffect(() => {
-    if (data.user.canParticipate === false) return;
+    if (isShowcase || data.user.canParticipate === false) return;
     const sync = () => {
       if (document.visibilityState === 'visible') void (isAuthenticated ? refresh() : loadGuest());
     };
     const interval = window.setInterval(sync, 10_000);
     window.addEventListener('focus', sync);
     return () => { window.clearInterval(interval); window.removeEventListener('focus', sync); };
-  }, [isAuthenticated, data.user.canParticipate, refresh, loadGuest]);
+  }, [isAuthenticated, isShowcase, data.user.canParticipate, refresh, loadGuest]);
 
   async function authenticate(action: () => Promise<{ user: UserProfile }>) {
     const result = await action();
@@ -219,7 +222,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const feedSort = (['new', 'top', 'hot', 'weekly', 'recommended', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
   return <AppContext.Provider value={{
-    ...data, isAuthenticated, isLoading, loadError, toasts,
+    ...data, isAuthenticated, isShowcase, isLoading, loadError, toasts,
     activePhalanxId: url.get('category'), feedSort, searchQuery: url.get('q') || '', selectedPost,
     isCreatePostOpen, editingPost, initialCreateType, isRankGuideOpen, awardModalPostId: null,
     login: (username, password) => authenticate(() => api.login(username, password)),

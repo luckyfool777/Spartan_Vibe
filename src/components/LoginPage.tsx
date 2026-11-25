@@ -165,10 +165,10 @@ export const LoginPage: React.FC = () => {
         <p className="text-[10px] text-center text-slate-400 border-t border-slate-100 pt-3">
           These are Spartan Vibe accounts. This app does not connect to SJSU authentication or verify student enrollment.
         </p>
-        <details className="text-[10px] text-slate-500">
+        {import.meta.env.DEV && <details className="text-[10px] text-slate-500">
           <summary className="cursor-pointer">Local development sample accounts</summary>
           <p className="mt-1">skye, hoang, jingfu, meron · Password: SpartanDemo2026!</p>
-        </details>
+        </details>}
       </div>
 
       <footer className="w-full max-w-sm text-center space-y-1 pb-2">

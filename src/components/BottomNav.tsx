@@ -8,6 +8,7 @@ interface BottomNavProps {
   onSelectTab: (tab: MobileTab) => void;
   openCreate: () => void;
   signedIn: boolean;
+  showAccount: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -15,6 +16,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onSelectTab,
   openCreate,
   signedIn,
+  showAccount,
 }) => {
   return (
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 safe-bottom shadow-lg">
@@ -62,7 +64,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         </button>
 
         {/* Profile */}
-        <button
+        {showAccount && <button
           onClick={() => onSelectTab('profile')}
           className={`flex flex-col items-center gap-1 transition-colors ${
             activeTab === 'profile' ? 'text-[#0055a2] font-bold' : 'text-slate-400 hover:text-slate-600'
@@ -70,7 +72,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         >
           <User className={`w-5 h-5 ${activeTab === 'profile' ? 'stroke-[2.5]' : 'stroke-2'}`} />
           <span className="text-[10px]">{signedIn ? 'Profile' : 'Sign in'}</span>
-        </button>
+        </button>}
       </div>
     </nav>
   );

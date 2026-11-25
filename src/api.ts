@@ -47,7 +47,7 @@ export interface PublicProfile {
 }
 
 export const api = {
-  session: () => request<{ user: UserProfile | null }>('/session'),
+  session: () => request<{ user: UserProfile | null; showcase?: boolean }>('/session'),
   state: () => request<AppState>('/state'),
   browse: () => request<Omit<AppState, 'user'>>('/browse'),
   login: (email: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { email, password }),

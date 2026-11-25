@@ -11,10 +11,12 @@
     "dev:ui": "vite --port=3000 --strictPort --host=127.0.0.1",
     "dev:api": "node --watch server/index.mjs",
     "build": "tsc --noEmit && vite build",
+    "start:showcase": "node server/showcase-start.mjs",
     "preview": "vite preview --port=3000 --strictPort --host=127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/server*.mjs tests/feed.test.mjs",
-    "test:e2e": "node tests/browser-flow.mjs"
+    "test:e2e": "node tests/browser-flow.mjs",
+    "test:showcase": "node tests/showcase-flow.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

@@ -9,6 +9,7 @@ import { createLocalMailService } from './mail.mjs';
 import { createRatings } from './ratings.mjs';
 import { createModeration, visibleComment } from './moderation.mjs';
 import { createMediaService, MediaError } from './media.mjs';
+import { seedShowcase } from './showcase-seed.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
@@ -81,15 +82,18 @@ export async function createApp({
   appUrl = process.env.PUBLIC_APP_URL || 'http://localhost:3000/',
   mailService = createLocalMailService(dataDir),
   moderatorIds = process.env.LOCAL_MODERATOR === 'meron' ? ['demo-meron'] : [],
+  showcase = false,
+  serveStatic,
 } = {}) {
-  const db = openDatabase(dataDir);
-  await seedDatabase(db, now());
+  const db = openDatabase(dataDir, { inMemory: showcase });
+  await seedDatabase(db, now(), { showcase });
   const ratings = createRatings(db, now);
+  if (showcase) seedShowcase(db, now());
   const moderation = createModeration(db, now);
-  const media = createMediaService({ db, dataDir, now });
+  const media = showcase ? null : createMediaService({ db, dataDir, now });
   const moderators = new Set(moderatorIds);
-  const accounts = createAccountService({ db, mailService, now, appUrl });
-  const fallbackPasswordHash = await hashPassword(randomUUID());
+  const accounts = showcase ? null : createAccountService({ db, mailService, now, appUrl });
+  const fallbackPasswordHash = showcase ? null : await hashPassword(randomUUID());
   const loginAttempts = new Map();
 
   function readUser(userId) {
@@ -250,12 +254,23 @@ export async function createApp({
     return key;
   }
 
+  const showcaseBrowse = showcase ? readBrowseData(null) : null;
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
       const path = url.pathname;
       const method = request.method;
-      if (!path.startsWith('/api/')) throw new ApiError(404, 'Endpoint not found.');
+      if (!path.startsWith('/api/')) {
+        if (serveStatic && (method === 'GET' || method === 'HEAD') && await serveStatic(response, path, method)) return;
+        throw new ApiError(404, 'Endpoint not found.');
+      }
+      if (showcase) {
+        if (method !== 'GET' && method !== 'HEAD') throw new ApiError(403, 'This showcase is read-only.', 'SHOWCASE_READ_ONLY');
+        if (path === '/api/health') return send(response, 200, { ok: true, mode: 'showcase' });
+        if (path === '/api/session') return send(response, 200, { user: null, showcase: true });
+        if (path === '/api/browse') return send(response, 200, showcaseBrowse);
+        throw new ApiError(404, 'Endpoint not found.');
+      }
       if (!['GET', 'HEAD'].includes(method)) checkOrigin(request);
       const userId = sessionUserId(db, request, now());
       if (method === 'GET' && path === '/api/health') return send(response, 200, { ok: true, storage: 'sqlite' });

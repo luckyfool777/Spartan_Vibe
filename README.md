@@ -26,6 +26,10 @@ Create your own account with an `@sjsu.edu` email, or use one of the local devel
 
 The sample accounts can participate immediately in local development. A new account enters a limited session. Request a verification link, then open the newest matching file in `server/.data/outbox/`, follow its `link`, and accept the community rules. Password reset messages use the same folder and require a verified email. The outbox stores test messages locally. Real email delivery requires a separate mail adapter. Email verification represents control of the address. Spartan Vibe accounts are independent of the SJSU identity system.
 
+## Read-only course showcase
+
+Run `npm run build` and `npm run start:showcase`, then open <http://localhost:3002/>. This serves the built frontend and a read-only API using fictional examples. For classroom interaction, use the local development app on port 3000. The free Render setup and local verification steps are in the [showcase guide](docs/SHOWCASE_DEPLOYMENT.md).
+
 ## Verify the core flow
 
 1. In a normal browser window, sign in as `skye` and create a poll. Publish it and copy its Share link.

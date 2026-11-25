@@ -8,7 +8,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
-  const { user, searchQuery, setSearchQuery, setActivePhalanxId, isAuthenticated } = useApp();
+  const { user, searchQuery, setSearchQuery, setActivePhalanxId, isAuthenticated, isShowcase } = useApp();
   const [showSearch, setShowSearch] = useState(false);
 
   return (
@@ -92,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenProfile }) => {
               >
                 <UserAvatar name={user.displayName || 'S'} avatar={user.avatar} size="xs" />
                 <span className="text-[11px] font-bold max-w-20 truncate">{user.displayName}</span>
-              </button> : <button onClick={onOpenProfile} className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0055a2]">Sign in</button>}
+              </button> : !isShowcase && <button onClick={onOpenProfile} className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-[#0055a2]">Sign in</button>}
             </div>
           </>
         )}

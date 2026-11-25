@@ -32,6 +32,7 @@ const MainApp: React.FC = () => {
     openCreatePost,
     editingPost,
     isAuthenticated,
+    isShowcase,
     isLoading,
     loadError,
     refresh,
@@ -44,7 +45,8 @@ const MainApp: React.FC = () => {
     const tab = params().get('tab');
     return ['feed', 'polls', 'communities', 'profile', 'rankings', 'moderation'].includes(tab || '') ? tab as MobileTab : 'feed';
   };
-  const [activeTab, updateActiveTab] = useState<MobileTab>(readTab);
+  const [requestedTab, updateActiveTab] = useState<MobileTab>(readTab);
+  const activeTab = isShowcase && (requestedTab === 'profile' || requestedTab === 'moderation') ? 'feed' : requestedTab;
   const [contentType, setContentType] = useState(() => params().get('type') || 'all');
   const setActiveTab = (tab: MobileTab) => navigate({ tab, post: null, profile: null, subject: null });
   useEffect(() => {
@@ -55,12 +57,11 @@ const MainApp: React.FC = () => {
   }, []);
 
   const account = params().get('account');
-  if (account === 'verify' || account === 'reset') {
+  if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
+  if (!isShowcase && (account === 'verify' || account === 'reset')) {
     return <AccountActionPage action={account} token={params().get('token') || ''} />;
   }
-  if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
-
-  const guestBrowsing = params().get('view') !== 'login' && (
+  const guestBrowsing = isShowcase || params().get('view') !== 'login' && (
     Boolean(params().get('tab')) || Boolean(params().get('post')) || location.hash.startsWith('#post-')
   );
   if (!isAuthenticated && !guestBrowsing) {
@@ -76,6 +77,7 @@ const MainApp: React.FC = () => {
     return <><ActivateAccount onSignOut={logout} /><ToastContainer /></>;
   }
   const openAccount = () => {
+    if (isShowcase) return;
     if (isAuthenticated) setActiveTab('profile');
     else navigate({ view: 'login' });
   };
@@ -125,6 +127,10 @@ const MainApp: React.FC = () => {
 
       {/* Main Container max-w-md for phone optimization */}
       <main className="flex-1 max-w-2xl mx-auto w-full px-3 py-3">
+        {isShowcase && <aside aria-label="Showcase information" className="mb-3 rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs text-slate-700">
+          <strong className="text-[#0055a2]">Read-only course showcase</strong>
+          <p className="mt-0.5">Browse sample posts, poll results, and ratings.</p>
+        </aside>}
         {loadError && <div role="alert" className="mb-3 p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline font-bold">Retry</button></div>}
         {params().get('post') && !posts.some(post => post.id === params().get('post')) && !loadError && <div role="status" className="mb-3 p-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">This post is unavailable or has been deleted. <button onClick={() => navigate({ post: null }, true)} className="text-[#0055a2] underline">Back to feed</button></div>}
         {/* Horizontal Category Chips (Only on Feed tab) */}
@@ -225,7 +231,7 @@ const MainApp: React.FC = () => {
                   ['hot', 'Popular'],
                   ['weekly', 'This week'],
                   ['recommended', 'For you'],
-                ] as const).map(([sort, label]) => <button
+                ] as const).filter(([sort]) => !isShowcase || sort !== 'recommended').map(([sort, label]) => <button
                   key={sort}
                   type="button"
                   onClick={() => setFeedSort(sort)}
@@ -236,7 +242,7 @@ const MainApp: React.FC = () => {
 
               {activeTab === 'feed' ? <label className="text-xs text-slate-600">Content type <select aria-label="Content type" value={contentType} onChange={event => navigate({ type: event.target.value === 'all' ? null : event.target.value, subject: null })} className="ml-1 rounded-lg border border-slate-200 bg-white p-1"><option value="all">All types</option><option value="discussion">Discussion</option><option value="poll">Poll</option><option value="battle">Battle</option><option value="rating">Rating</option></select></label> : <span className="text-xs text-slate-500">Open and closed polls</span>}
             </div>
-            {feedSort === 'recommended' && <p className="px-1 text-xs text-slate-600">
+            {!isShowcase && feedSort === 'recommended' && <p className="px-1 text-xs text-slate-600">
               {user.joinedPhalanxes.length ? 'Topics from your interests, mixed with popular topics.' : 'Showing popular topics. Choose interests in SJSU Hub to personalize this feed.'}
             </p>}
 
@@ -251,15 +257,13 @@ const MainApp: React.FC = () => {
               <div className="p-8 text-center rounded-2xl bg-white border border-slate-200 space-y-2.5">
                 <Shield className="w-8 h-8 text-[#0055a2] mx-auto" />
                 <h3 className="font-bold text-sm text-slate-800">No posts found</h3>
-                <p className="text-xs text-slate-500">
-                  Be the first Spartan to share something in this feed.
-                </p>
-                <button
+                <p className="text-xs text-slate-500">{isShowcase ? 'Try a different category or search.' : 'Be the first Spartan to share something in this feed.'}</p>
+                {!isShowcase && <button
                   onClick={() => isAuthenticated ? openCreatePost('text') : openAccount()}
                   className="px-4 py-2 rounded-full bg-[#0055a2] hover:bg-[#004585] text-white font-bold text-xs"
                 >
                   {isAuthenticated ? 'Create Post' : 'Sign in to post'}
-                </button>
+                </button>}
               </div>
             )}
           </div>
@@ -270,6 +274,7 @@ const MainApp: React.FC = () => {
       <BottomNav
         activeTab={activeTab}
         signedIn={isAuthenticated}
+        showAccount={!isShowcase}
         onSelectTab={(tab) => {
           if (tab === 'profile') openAccount();
           else setActiveTab(tab);

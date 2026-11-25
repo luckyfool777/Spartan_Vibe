@@ -7,7 +7,7 @@ interface CommunitiesTabProps {
 }
 
 export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunity }) => {
-  const { phalanxes, user, toggleJoinPhalanx, isAuthenticated } = useApp();
+  const { phalanxes, user, toggleJoinPhalanx, isAuthenticated, isShowcase } = useApp();
   const [pendingId, setPendingId] = useState<string | null>(null);
 
   return (
@@ -17,7 +17,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
           SJSU Sub-Vibes
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Follow categories to add them to your For you feed.
+          {isShowcase ? 'Choose a category to browse its sample posts.' : 'Follow categories to add them to your For you feed.'}
         </p>
       </div>
 
