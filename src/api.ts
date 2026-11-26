@@ -1,7 +1,7 @@
 import type { CreatePostInput, EditPostInput, ModerationReport, Phalanx, Post, RatingSubject, RegisterInput, UserProfile } from './types';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public code?: string) {
     super(message);
     this.name = 'ApiError';
   }
@@ -21,7 +21,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
       signal: controller.signal,
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new ApiError(data?.error || 'The request could not be completed. Please try again.', response.status);
+    if (!response.ok) throw new ApiError(data?.error || 'The request could not be completed. Please try again.', response.status, data?.code);
     if (!data) throw new ApiError('The API returned an invalid response. Check that the backend is running.', 502);
     return data as T;
   } catch (error) {
@@ -39,6 +39,8 @@ export interface AppState {
   user: UserProfile;
 }
 
+export type RegistrationResult = { user: UserProfile } | { user: null; message: string };
+
 export interface PublicProfile {
   displayName: string;
   avatar: string;
@@ -47,15 +49,16 @@ export interface PublicProfile {
 }
 
 export const api = {
-  session: () => request<{ user: UserProfile | null; showcase?: boolean; emailVerification?: boolean; courseDemo?: boolean }>('/session'),
+  session: () => request<{ user: UserProfile | null; showcase?: boolean; emailVerification?: boolean; courseDemo?: boolean; firebaseAuth?: boolean }>('/session'),
   state: () => request<AppState>('/state'),
   browse: () => request<Omit<AppState, 'user'>>('/browse'),
   login: (username: string, password: string) => request<{ user: UserProfile }>('/auth/login', 'POST', { username, password }),
-  register: (input: RegisterInput) => request<{ user: UserProfile }>('/auth/register', 'POST', input),
+  register: (input: RegisterInput) => request<RegistrationResult>('/auth/register', 'POST', input),
   logout: () => request('/auth/logout', 'POST', {}),
-  closeAccount: () => request('/profile', 'DELETE', { confirm: true }),
+  closeAccount: (password?: string) => request('/profile', 'DELETE', { confirm: true, password }),
   publicProfile: (username: string) => request<{ profile: PublicProfile }>('/profiles/' + encodeURIComponent(username)),
   requestVerification: () => request<{ message: string }>('/auth/request-verification', 'POST', {}),
+  resendFirebaseVerification: (email: string, password: string) => request<{ message: string }>('/auth/request-verification', 'POST', { email, password }),
   forgotPassword: (email: string) => request<{ message: string }>('/auth/forgot-password', 'POST', { email }),
   verifyEmail: (token: string) => request('/auth/verify-email', 'POST', { token, acceptedRules: true }),
   resetPassword: (token: string, password: string) => request('/auth/reset-password', 'POST', { token, password }),

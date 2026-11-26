@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api';
+import { PasswordInput } from './PasswordInput';
 
 const primary = 'rounded-xl bg-[#0055a2] px-4 py-2 text-sm font-bold text-white disabled:opacity-45';
-const field = 'mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2';
 
 function AccountPanel({ title, children }: { title: string; children: ReactNode }) {
   return <main className="grid min-h-screen place-items-center p-4">
@@ -83,8 +83,8 @@ export function AccountActionPage({ action, token }: { action: 'verify' | 'reset
           <p>Respect other students, keep their personal information private, and avoid spam and harassment.</p>
           <label className="flex items-center gap-2"><input type="checkbox" required checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I accept the community rules.</label>
         </> : <>
-          <label className="block">New password <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} className={field} /></label>
-          <label className="block">Confirm password <input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} className={field} /></label>
+          <div className="space-y-1"><label htmlFor="reset-password">New password</label><PasswordInput id="reset-password" required minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></div>
+          <div className="space-y-1"><label htmlFor="reset-confirmation">Confirm password</label><PasswordInput id="reset-confirmation" required minLength={8} maxLength={128} autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} /></div>
         </>}
         {error && <p role="alert" className="text-rose-700">{error}</p>}
         <button type="submit" disabled={pending || (isVerification && !accepted)} className={primary}>

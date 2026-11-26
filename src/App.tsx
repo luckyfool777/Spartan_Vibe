@@ -35,6 +35,7 @@ const MainApp: React.FC = () => {
     isShowcase,
     isCourseDemo,
     emailVerification,
+    firebaseAuth,
     isLoading,
     loadError,
     refresh,
@@ -60,7 +61,7 @@ const MainApp: React.FC = () => {
 
   const account = params().get('account');
   if (isLoading) return <div className="min-h-screen grid place-items-center text-[#0055a2]" role="status">Loading Spartan Vibe…</div>;
-  if (emailVerification && (account === 'verify' || account === 'reset')) {
+  if (emailVerification && !firebaseAuth && (account === 'verify' || account === 'reset')) {
     return <AccountActionPage action={account} token={params().get('token') || ''} />;
   }
   if (!isAuthenticated && !isShowcase && params().get('view') === 'login') {
@@ -132,7 +133,9 @@ const MainApp: React.FC = () => {
         </aside>}
         {isCourseDemo && <aside aria-label="Course demo information" className="mb-3 rounded-xl border border-blue-100 bg-white px-3 py-2 text-xs text-slate-700">
           <strong className="text-[#0055a2]">Course demo</strong>
-          <p className="mt-0.5">Browse as a guest or sign in to participate. Demo accounts and posts reset when the service restarts.</p>
+          <p className="mt-0.5">Browse as a guest or sign in to participate. {firebaseAuth
+            ? 'Posts, votes, and profile changes reset when the service restarts. You can sign in again with the same account.'
+            : 'Demo accounts and posts reset when the service restarts.'}</p>
         </aside>}
         {loadError && <div role="alert" className="mb-3 p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-700">{loadError} <button onClick={() => void refresh()} className="underline font-bold">Retry</button></div>}
         {params().get('post') && !posts.some(post => post.id === params().get('post')) && !loadError && <div role="status" className="mb-3 p-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">This post is unavailable or has been deleted. <button onClick={() => navigate({ post: null }, true)} className="text-[#0055a2] underline">Back to feed</button></div>}

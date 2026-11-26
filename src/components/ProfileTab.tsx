@@ -4,6 +4,7 @@ import { Bookmark, LogOut, Pencil } from 'lucide-react';
 import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
 import { ImagePicker, useImageDraft } from './ImagePicker';
+import { PasswordInput } from './PasswordInput';
 
 export const ProfileTab: React.FC = () => {
   const { user, posts, logout, updateProfile, closeAccount, setSelectedPost } = useApp();
@@ -16,6 +17,8 @@ export const ProfileTab: React.FC = () => {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [closing, setClosing] = useState(false);
   const [confirmClosure, setConfirmClosure] = useState(false);
+  const [closurePassword, setClosurePassword] = useState('');
+  const needsClosurePassword = user.id?.startsWith('firebase:');
   const [error, setError] = useState('');
   const savedPosts = posts.filter(post => user.savedPostIds.includes(post.id));
   const ownPosts = posts.filter(post => post.author.username === user.username);
@@ -97,7 +100,7 @@ export const ProfileTab: React.FC = () => {
         )}
       </section>
 
-      {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
+      {error && !confirmClosure && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
 
       {isEditing && (
         <form onSubmit={saveProfile} className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
@@ -145,15 +148,20 @@ export const ProfileTab: React.FC = () => {
       </button>
       {!user.id?.startsWith('demo-') && (confirmClosure ? <section className="space-y-3 rounded-xl border border-rose-200 bg-white p-4 text-sm">
         <p>Close this account permanently? Your published topics, votes and comments will remain under Deleted user.</p>
-        <button type="button" disabled={closing} className="mr-4 font-bold text-rose-700 disabled:opacity-50" onClick={async () => {
+        {needsClosurePassword && <div className="space-y-1">
+          <label htmlFor="closure-password">Confirm your password</label>
+          <PasswordInput id="closure-password" value={closurePassword} onChange={event => setClosurePassword(event.target.value)} autoComplete="current-password" disabled={closing} />
+        </div>}
+        {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+        <button type="button" disabled={closing || (needsClosurePassword && !closurePassword)} className="mr-4 font-bold text-rose-700 disabled:opacity-50" onClick={async () => {
           setClosing(true);
           setError('');
-          try { await closeAccount(); }
+          try { await closeAccount(needsClosurePassword ? closurePassword : undefined); }
           catch (error) { setError((error as Error).message); }
           finally { setClosing(false); }
         }}>{closing ? 'Closing…' : 'Confirm account closure'}</button>
-        <button type="button" disabled={closing} onClick={() => setConfirmClosure(false)}>Cancel</button>
-      </section> : <button className="text-xs text-rose-700 underline" onClick={() => setConfirmClosure(true)}>Close account</button>)}
+        <button type="button" disabled={closing} onClick={() => { setConfirmClosure(false); setClosurePassword(''); setError(''); }}>Cancel</button>
+      </section> : <button className="text-xs text-rose-700 underline" onClick={() => { setError(''); setConfirmClosure(true); }}>Close account</button>)}
     </div>
   );
 };

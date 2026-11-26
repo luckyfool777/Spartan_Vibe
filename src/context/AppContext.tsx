@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Post, Phalanx, RatingSubject, UserProfile, CreatePostInput, EditPostInput, PostType, RegisterInput } from '../types';
-import { api, ApiError, AppState } from '../api';
+import { api, ApiError, type AppState } from '../api';
 import { navigate, NAVIGATION_EVENT, params } from '../lib/navigation';
 
 import type { FeedSort } from '../lib/feed';
@@ -30,12 +30,13 @@ interface AppContextType {
   isShowcase: boolean;
   isCourseDemo: boolean;
   emailVerification: boolean;
+  firebaseAuth: boolean;
   isLoading: boolean;
   loadError: string | null;
   login: (username: string, password: string) => Promise<void>;
-  register: (input: RegisterInput) => Promise<void>;
+  register: (input: RegisterInput) => Promise<string | undefined>;
   logout: () => Promise<void>;
-  closeAccount: () => Promise<void>;
+  closeAccount: (password?: string) => Promise<void>;
   refresh: () => Promise<void>;
   updateProfile: (input: { displayName: string; bio?: string; avatar?: string }) => Promise<boolean>;
   setActivePhalanxId: (id: string | null) => void;
@@ -80,6 +81,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isShowcase, setIsShowcase] = useState(false);
   const [isCourseDemo, setIsCourseDemo] = useState(false);
   const [emailVerification, setEmailVerification] = useState(false);
+  const [firebaseAuth, setFirebaseAuth] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [url, setUrl] = useState(() => params());
@@ -146,6 +148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsShowcase(Boolean(session.showcase));
       setIsCourseDemo(Boolean(session.courseDemo));
       setEmailVerification(Boolean(session.emailVerification));
+      setFirebaseAuth(Boolean(session.firebaseAuth));
       if (session.user?.canParticipate === false) {
         setData({ ...EMPTY_DATA, user: session.user });
         setIsAuthenticated(true);
@@ -178,13 +181,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { window.clearInterval(interval); window.removeEventListener('focus', sync); };
   }, [isAuthenticated, isShowcase, data.user.canParticipate, refresh, loadGuest]);
 
-  async function authenticate(action: () => Promise<{ user: UserProfile }>) {
-    const result = await action();
-    setData({ ...EMPTY_DATA, user: result.user });
+  async function authenticate(user: UserProfile) {
+    setData({ ...EMPTY_DATA, user });
     setIsAuthenticated(true);
     setLoadError(null);
     navigate({ view: null }, true);
-    if (result.user.canParticipate === false) return;
+    if (user.canParticipate === false) return;
     setIsLoading(true);
     await refresh();
   }
@@ -228,11 +230,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const feedSort = (['new', 'top', 'hot', 'weekly', 'recommended', 'polls'].includes(url.get('sort') || '') ? url.get('sort') : 'new') as FeedSort;
 
   return <AppContext.Provider value={{
-    ...data, isAuthenticated, isShowcase, isCourseDemo, emailVerification, isLoading, loadError, toasts,
+    ...data, isAuthenticated, isShowcase, isCourseDemo, emailVerification, firebaseAuth, isLoading, loadError, toasts,
     activePhalanxId: url.get('category'), feedSort, searchQuery: url.get('q') || '', selectedPost,
     isCreatePostOpen, editingPost, initialCreateType, isRankGuideOpen, awardModalPostId: null,
-    login: (username, password) => authenticate(() => api.login(username, password)),
-    register: input => authenticate(() => api.register(input)),
+    login: async (username, password) => authenticate((await api.login(username, password)).user),
+    register: async input => {
+      const result = await api.register(input);
+      if (!result.user) return result.message;
+      await authenticate(result.user);
+    },
     logout: async () => {
       try {
         await api.logout();
@@ -243,8 +249,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       catch (error) { showToast('Could not sign out', (error as Error).message); }
     },
     refresh: isAuthenticated ? refresh : loadGuest, showToast,
-    closeAccount: async () => {
-      await api.closeAccount();
+    closeAccount: async password => {
+      await api.closeAccount(password);
       clearSession();
       navigate({ tab: 'feed', post: null, profile: null, view: null }, true);
       await loadGuest();

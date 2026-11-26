@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { AlertCircle, Lock, ShieldCheck, User } from 'lucide-react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { navigate } from '../lib/navigation';
+import { PasswordInput } from './PasswordInput';
 
 export const LoginPage: React.FC = () => {
-  const { login, register, emailVerification, isCourseDemo } = useApp();
+  const { login, register, emailVerification, firebaseAuth, isCourseDemo } = useApp();
   const [isRegistering, setIsRegistering] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const [notice, setNotice] = useState('');
@@ -15,6 +16,7 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [canResend, setCanResend] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -25,15 +27,33 @@ export const LoginPage: React.FC = () => {
       if (isRecovering) {
         setNotice((await api.forgotPassword(email.trim())).message);
       } else if (isRegistering) {
-        await register(emailVerification
+        const message = await register(emailVerification
           ? { password, displayName: displayName.trim(), email: email.trim() }
           : { password, username: username.trim() });
+        if (message) {
+          setUsername(email.trim());
+          setIsRegistering(false);
+          setNotice(message);
+        }
       } else {
         await login(username.trim(), password);
       }
       setPassword('');
     } catch (error) {
+      setCanResend(error instanceof ApiError && error.code === 'EMAIL_VERIFICATION_REQUIRED');
       setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    setIsSubmitting(true);
+    setErrorMessage('');
+    try {
+      setNotice((await api.resendFirebaseVerification(username.trim(), password)).message);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to resend the verification email.');
     } finally {
       setIsSubmitting(false);
     }
@@ -87,12 +107,12 @@ export const LoginPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-3">
           {!isRecovering && (!isRegistering || !emailVerification) && <div>
             <label htmlFor="account-username" className="block text-xs font-bold text-slate-700 mb-1">
-              {emailVerification ? 'SJSU email or sample username' : 'Username'}
+              {firebaseAuth ? 'SJSU email' : emailVerification ? 'SJSU email or sample username' : 'Username'}
             </label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
-                type="text"
+                type={firebaseAuth ? 'email' : 'text'}
                 id="account-username"
                 required
                 autoComplete="username"
@@ -101,7 +121,7 @@ export const LoginPage: React.FC = () => {
                 pattern={isRegistering ? '[a-zA-Z0-9_]+' : undefined}
                 disabled={isSubmitting}
                 value={username}
-                onChange={event => setUsername(event.target.value)}
+                onChange={event => { setUsername(event.target.value); setCanResend(false); }}
                 placeholder={emailVerification ? 'you@sjsu.edu' : 'Enter your username'}
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:bg-white focus:outline-none focus:border-[#0055a2] focus:ring-1 focus:ring-[#0055a2]"
               />
@@ -119,7 +139,7 @@ export const LoginPage: React.FC = () => {
               <div>
                 <label htmlFor="account-email" className="block text-xs font-bold text-slate-700 mb-1">Email</label>
                 <input id="account-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} disabled={isSubmitting} className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:outline-none focus:border-[#0055a2]" />
-                <p className="mt-1.5 text-[10px] text-slate-500">Use your @sjsu.edu address. The local development app saves links in its outbox.</p>
+                <p className="mt-1.5 text-[10px] text-slate-500">Use your @sjsu.edu address.{!firebaseAuth && ' The local development app saves links in its outbox.'}</p>
               </div>
           )}
 
@@ -127,10 +147,8 @@ export const LoginPage: React.FC = () => {
             <label htmlFor="account-password" className="block text-xs font-bold text-slate-700 mb-1">
               Password
             </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="password"
+              <PasswordInput
+                key={isRegistering ? 'register' : 'login'}
                 id="account-password"
                 required
                 minLength={isRegistering ? 8 : undefined}
@@ -140,9 +158,7 @@ export const LoginPage: React.FC = () => {
                 value={password}
                 onChange={event => setPassword(event.target.value)}
                 placeholder="Enter your password"
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 bg-slate-50/70 focus:bg-white focus:outline-none focus:border-[#0055a2] focus:ring-1 focus:ring-[#0055a2]"
               />
-            </div>
           </div>}
 
           <button
@@ -155,10 +171,13 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        {!isRecovering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRegistering(value => !value); setErrorMessage(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
+        {firebaseAuth && canResend && !isRegistering && !isRecovering && <button type="button" disabled={isSubmitting || !password} onClick={resendVerification} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
+          Resend verification email
+        </button>}
+        {!isRecovering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRegistering(value => !value); setErrorMessage(''); setNotice(''); setCanResend(false); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           {isRegistering ? 'Already have an account? Sign in' : 'New here? Create an account'}
         </button>}
-        {emailVerification && !isRegistering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRecovering(value => !value); setErrorMessage(''); setNotice(''); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
+        {emailVerification && !isRegistering && <button type="button" disabled={isSubmitting} onClick={() => { setIsRecovering(value => !value); setErrorMessage(''); setNotice(''); setCanResend(false); setPassword(''); }} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           {isRecovering ? 'Back to sign in' : 'Forgot password?'}
         </button>}
         <button type="button" disabled={isSubmitting} onClick={() => navigate({ view: null }, true)} className="w-full text-xs font-bold text-[#0055a2] hover:underline">
@@ -166,9 +185,11 @@ export const LoginPage: React.FC = () => {
         </button>
 
         <p className="text-[10px] text-center text-slate-400 border-t border-slate-100 pt-3">
-          {isCourseDemo ? 'Use a demo username and password. Demo accounts reset when the service restarts.' : 'Use a Spartan Vibe account for this campus community.'}
+          {firebaseAuth ? 'Your email is used for sign-in and account recovery.' : isCourseDemo
+            ? 'Use a demo username and password. Demo accounts reset when the service restarts.'
+            : 'Use a Spartan Vibe account for this campus community.'}
         </p>
-        {import.meta.env.DEV && !isCourseDemo && <details className="text-[10px] text-slate-500">
+        {import.meta.env.DEV && !isCourseDemo && !firebaseAuth && <details className="text-[10px] text-slate-500">
           <summary className="cursor-pointer">Local development sample accounts</summary>
           <p className="mt-1">skye, hoang, jingfu, meron · Password: SpartanDemo2026!</p>
         </details>}

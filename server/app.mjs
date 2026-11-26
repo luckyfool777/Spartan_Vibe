@@ -6,6 +6,7 @@ import { seedDatabase } from './seed.mjs';
 import { checkPassword, hashPassword, issueSession, revokeSession, sessionUserId } from './auth.mjs';
 import { AccountError, createAccountService } from './account-tokens.mjs';
 import { createLocalMailService } from './mail.mjs';
+import { FirebaseAuthError, firebaseAuthFromEnv } from './firebase-auth.mjs';
 import { createRatings } from './ratings.mjs';
 import { createModeration, visibleComment } from './moderation.mjs';
 import { createMediaService, MediaError } from './media.mjs';
@@ -13,6 +14,7 @@ import { seedShowcase } from './showcase-seed.mjs';
 
 const DAY = 86400000;
 const MAX_BODY_BYTES = 65536;
+const FIREBASE_SESSION_LIFETIME = 3600000;
 
 class ApiError extends Error {
   constructor(status, message, code) {
@@ -32,6 +34,16 @@ function text(value, label, maximum, required = true) {
   requireValue(!required || clean.length > 0, `${label} is required.`);
   requireValue(clean.length <= maximum, `${label} must be ${maximum} characters or fewer.`);
   return clean;
+}
+
+function campusEmail(value) {
+  const email = text(value, 'Email', 254).toLowerCase();
+  requireValue(/^[^\s@]+@sjsu\.edu$/.test(email), 'Enter an @sjsu.edu email address.');
+  return email;
+}
+
+function requirePassword(password) {
+  requireValue(typeof password === 'string' && password.length > 0 && password.length <= 128, 'Enter your password.');
 }
 
 function webUrl(value, label) {
@@ -85,6 +97,7 @@ export async function createApp({
   showcase = false,
   courseDemo = false,
   emailVerification = process.env.ACCOUNT_MODE === 'email',
+  firebaseAuth = showcase ? null : firebaseAuthFromEnv(),
   serveStatic,
 } = {}) {
   const db = openDatabase(dataDir, { inMemory: showcase });
@@ -94,13 +107,14 @@ export async function createApp({
   const moderation = createModeration(db, now);
   const media = showcase ? null : createMediaService({ db, dataDir, now });
   const moderators = new Set(moderatorIds);
-  const accounts = !showcase && emailVerification ? createAccountService({ db, mailService, now, appUrl }) : null;
+  const accounts = !showcase && emailVerification && !firebaseAuth ? createAccountService({ db, mailService, now, appUrl }) : null;
   const secureCookie = new URL(appUrl).protocol === 'https:';
   const publicOrigin = secureCookie ? new URL(appUrl).origin : null;
-  const accountSettings = { emailVerification, courseDemo };
+  const accountSettings = { emailVerification: emailVerification || Boolean(firebaseAuth), courseDemo, ...(firebaseAuth && { firebaseAuth: true }) };
   const fallbackPasswordHash = showcase ? null : await hashPassword(randomUUID());
   const loginAttempts = new Map();
   const registerAttempts = new Map();
+  const accountMailAttempts = new Map();
 
   function readUser(userId) {
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
@@ -111,7 +125,8 @@ export async function createApp({
       displayName: row.display_name,
       email: row.email.endsWith('@accounts.invalid') ? undefined : row.email,
       emailVerified: Boolean(row.email_verified),
-      canParticipate: !emailVerification || row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
+      canParticipate: row.id.startsWith('firebase:') ? Boolean(firebaseAuth && row.email_verified)
+        : !emailVerification || row.id.startsWith('demo-') || Boolean(row.email_verified && row.rules_accepted_at),
       canModerate: moderators.has(row.id),
       joinedAt: row.created_at,
       avatar: row.avatar,
@@ -253,6 +268,11 @@ export async function createApp({
     return key;
   }
 
+  function throttleAccountMail(request, email, action) {
+    throttle(accountMailAttempts, `${request.socket.remoteAddress}:${action}`, 30, 60000, 'Too many requests. Try again in a minute.');
+    throttle(accountMailAttempts, `${email}:${action}`, 1, 60000, 'Please wait one minute before requesting another email.');
+  }
+
   function throttle(attempts, key, limit, windowMs, message) {
     const timestamp = now();
     for (const [candidate, value] of attempts) if (value.until <= timestamp) attempts.delete(candidate);
@@ -300,6 +320,18 @@ export async function createApp({
         return response.end(method === 'HEAD' ? undefined : body);
       }
 
+      if (method === 'POST' && path === '/api/auth/register' && firebaseAuth) {
+        const body = await readJson(request);
+        const email = campusEmail(body.email);
+        const displayName = text(body.displayName, 'Display name', 30);
+        requireValue(displayName.length >= 2, 'Display name must be 2–30 characters.');
+        requireValue(typeof body.password === 'string' && body.password.length >= 8 && body.password.length <= 128,
+          'Password must be 8–128 characters.');
+        throttle(registerAttempts, request.socket.remoteAddress, 30, 60000, 'Too many sign-ups. Try again in a minute.');
+        const result = await firebaseAuth.register(email, body.password, displayName);
+        return send(response, 201, { user: null, ...result });
+      }
+
       if (method === 'POST' && path === '/api/auth/register') {
         const body = await readJson(request);
         const id = randomUUID();
@@ -309,8 +341,7 @@ export async function createApp({
         requireValue(/^[a-z0-9_]{3,24}$/.test(username), 'Username must be 3–24 letters, numbers, or underscores.');
         const displayName = text(emailVerification ? body.displayName : body.displayName ?? username, 'Display name', 30);
         requireValue(displayName.length >= 2 && displayName.length <= 30, 'Display name must be 2–30 characters.');
-        const email = emailVerification ? text(body.email, 'Email', 254).toLowerCase() : `${id}@accounts.invalid`;
-        requireValue(!emailVerification || /^[^\s@]+@sjsu\.edu$/.test(email), 'Enter an @sjsu.edu email address.');
+        const email = emailVerification ? campusEmail(body.email) : `${id}@accounts.invalid`;
         requireValue(typeof body.password === 'string' && body.password.length >= 8 && body.password.length <= 128,
           'Password must be 8–128 characters.');
         if (courseDemo) throttle(registerAttempts, request.socket.remoteAddress, 30, 60000, 'Too many sign-ups. Try again in a minute.');
@@ -331,9 +362,25 @@ export async function createApp({
 
       if (method === 'POST' && path === '/api/auth/login') {
         const body = await readJson(request);
-        const username = text(body.username ?? body.email, emailVerification ? 'Email' : 'Username', 254).toLowerCase();
-        requireValue(typeof body.password === 'string' && body.password.length > 0 && body.password.length <= 128, 'Enter your password.');
+        const username = firebaseAuth ? campusEmail(body.username ?? body.email)
+          : text(body.username ?? body.email, emailVerification ? 'Email' : 'Username', 254).toLowerCase();
+        requirePassword(body.password);
         const key = throttleLogin(request, username);
+        if (firebaseAuth) {
+          const account = await firebaseAuth.signIn(username, body.password);
+          loginAttempts.delete(key);
+          requireValue(account.emailVerified, 'Verify your email before signing in. You can request a new link below.', 403, 'EMAIL_VERIFICATION_REQUIRED');
+          const displayName = typeof account.displayName === 'string' ? account.displayName.trim().slice(0, 30) : '';
+          const name = displayName.length >= 2 ? displayName : 'Spartan';
+          db.prepare(`INSERT INTO users (id, username, display_name, email, password_hash, avatar, email_verified, created_at)
+            VALUES (?, ?, ?, ?, 'disabled', ?, 1, ?) ON CONFLICT DO NOTHING`)
+            .run(account.id, account.username, name, username, Array.from(name)[0].toUpperCase(), new Date(now()).toISOString());
+          const user = readUser(account.id);
+          requireValue(user?.email === username, 'This email could not be linked to a Spartan Vibe profile.', 409, 'ACCOUNT_CONFLICT');
+          revokeSession(db, request, response, secureCookie);
+          issueSession(db, account.id, now(), response, secureCookie, FIREBASE_SESSION_LIFETIME);
+          return send(response, 200, { user });
+        }
         const row = db.prepare(`SELECT * FROM users WHERE deleted_at IS NULL AND password_hash <> 'disabled'
           AND (email = ? OR (username = ? AND (? = 0 OR id LIKE 'demo-%')))`)
           .get(username, username, Number(emailVerification));
@@ -351,6 +398,21 @@ export async function createApp({
         await readJson(request);
         revokeSession(db, request, response, secureCookie);
         return send(response, 200, { ok: true });
+      }
+
+      if (method === 'POST' && path === '/api/auth/request-verification' && firebaseAuth) {
+        const body = await readJson(request);
+        const email = campusEmail(body.email);
+        requirePassword(body.password);
+        throttleLogin(request, email);
+        throttleAccountMail(request, email, 'verification');
+        return send(response, 200, await firebaseAuth.requestVerification(email, body.password));
+      }
+      if (method === 'POST' && path === '/api/auth/forgot-password' && firebaseAuth) {
+        const body = await readJson(request);
+        const email = campusEmail(body.email);
+        throttleAccountMail(request, email, 'reset');
+        return send(response, 200, await firebaseAuth.requestReset(email));
       }
 
       if (method === 'POST' && path === '/api/auth/request-verification' && accounts) {
@@ -381,6 +443,13 @@ export async function createApp({
         const body = await readJson(request);
         requireValue(body.confirm === true, 'Confirm account closure.');
         requireValue(!userId.startsWith('demo-'), 'Sample accounts are shared development fixtures.');
+        if (userId.startsWith('firebase:')) {
+          requireValue(firebaseAuth, 'The account service is temporarily unavailable. Try again shortly.', 503);
+          requirePassword(body.password);
+          const key = throttleLogin(request, viewer.email);
+          await firebaseAuth.closeAccount(viewer.email, body.password, userId);
+          loginAttempts.delete(key);
+        }
         transaction(db, () => {
           db.prepare("UPDATE users SET display_name = 'Deleted user', username = ?, email = ?, password_hash = '', avatar = 'D', bio = '', email_verified = 0, rules_accepted_at = NULL, deleted_at = ? WHERE id = ?")
             .run('deleted-' + userId, userId + '@deleted.invalid', new Date(now()).toISOString(), userId);
@@ -643,7 +712,9 @@ export async function createApp({
       throw new ApiError(404, 'Endpoint not found.');
     } catch (error) {
       if (response.headersSent || response.destroyed) return;
-      if (error instanceof ApiError || error instanceof AccountError || error instanceof MediaError) return send(response, error.status, { error: error.message, code: error.code });
+      if (error instanceof ApiError || error instanceof AccountError || error instanceof FirebaseAuthError || error instanceof MediaError) {
+        return send(response, error.status, { error: error.message, code: error.code });
+      }
       console.error('API request failed:', error);
       send(response, 500, { error: 'Something went wrong. Please try again.', code: 'INTERNAL_ERROR' });
     }

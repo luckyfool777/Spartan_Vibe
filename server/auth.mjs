@@ -28,12 +28,12 @@ export function readSessionToken(request) {
   return value?.slice(SESSION_COOKIE.length + 1) || null;
 }
 
-export function issueSession(db, userId, now, response, secure = false) {
+export function issueSession(db, userId, now, response, secure = false, lifetime = SESSION_LIFETIME) {
   const token = randomBytes(32).toString('hex');
   db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(hashToken(token), userId, now + SESSION_LIFETIME);
-  response.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_LIFETIME / 1000}${secure ? '; Secure' : ''}`);
+    .run(hashToken(token), userId, now + lifetime);
+  response.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${lifetime / 1000}${secure ? '; Secure' : ''}`);
 }
 
 export function revokeSession(db, request, response, secure = false) {

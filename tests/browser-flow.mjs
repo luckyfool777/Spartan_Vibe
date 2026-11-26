@@ -36,7 +36,14 @@ async function register(page, username, name) {
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
   await expect(page.getByLabel('Email', { exact: true })).toHaveCount(0);
   await page.getByLabel('Username', { exact: true }).fill(username);
-  await page.getByLabel('Password', { exact: true }).fill('BrowserTest2026!');
+  const password = page.getByLabel('Password', { exact: true });
+  await password.fill('BrowserTest2026!');
+  await expect(password).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password', exact: true }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue('BrowserTest2026!');
+  await page.getByRole('button', { name: 'Hide password', exact: true }).click();
+  await expect(password).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Create Account', exact: true }).click();
   await expect(page).toHaveURL(returnUrl.href);
   await expect(page.getByRole('button', { name: 'Create Post', exact: true }).first()).toBeVisible();
