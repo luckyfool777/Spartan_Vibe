@@ -1,4 +1,5 @@
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,7 +67,27 @@ export async function createShowcase() {
   });
 }
 
-export async function createCourseDemo(appUrl) {
+export async function createCourseDemo(appUrl, redirectOrigin) {
+  if (redirectOrigin) {
+    const target = new URL(redirectOrigin);
+    if (target.protocol !== 'https:' || target.href !== target.origin + '/' || target.origin === new URL(appUrl).origin) {
+      throw new Error('The demo redirect must point to a different HTTPS site.');
+    }
+    const server = createServer((request, response) => {
+      const headers = { 'Cache-Control': 'no-store' };
+      if (request.url === '/api/health') {
+        response.writeHead(200, { ...headers, 'Content-Type': 'application/json' }).end('{"ok":true}');
+      } else if (request.method === 'GET' || request.method === 'HEAD') {
+        const location = new URL(request.url?.startsWith('/') ? '.' + request.url : '/', target);
+        response.writeHead(302, { ...headers, Location: location.href }).end();
+      } else {
+        response.writeHead(409, { ...headers, 'Content-Type': 'application/json' }).end(JSON.stringify({
+          error: `Spartan Vibe has moved. Open ${target.origin} and try again.`,
+        }));
+      }
+    });
+    return { server, close: () => new Promise(resolve => server.close(resolve)) };
+  }
   const serveStatic = await builtUi();
   const dataDir = await mkdtemp(join(tmpdir(), 'spartan-vibe-course-'));
   try {
