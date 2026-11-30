@@ -21,7 +21,7 @@ export function createFirebaseAuth({ projectId, apiKey, fetcher = fetch }) {
     let data;
     try {
       response = await fetcher(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Firebase-Locale': 'en' }, body: JSON.stringify(body),
         signal: AbortSignal.timeout(4500), redirect: 'error',
       });
       data = await response.json();

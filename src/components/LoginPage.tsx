@@ -4,6 +4,7 @@ import { AlertCircle, Lock, ShieldCheck, User } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { navigate } from '../lib/navigation';
 import { PasswordInput } from './PasswordInput';
+import { EnglishForm } from './EnglishForm';
 
 export const LoginPage: React.FC = () => {
   const { login, register, emailVerification, firebaseAuth, isCourseDemo } = useApp();
@@ -104,7 +105,7 @@ export const LoginPage: React.FC = () => {
         )}
         {notice && <p role="status" className="rounded-xl bg-blue-50 p-3 text-xs text-[#0055a2]">{notice}</p>}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <EnglishForm key={isRecovering ? 'recover' : isRegistering ? 'register' : 'login'} onSubmit={handleSubmit} onInput={() => setErrorMessage('')} className="space-y-3">
           {!isRecovering && (!isRegistering || !emailVerification) && <div>
             <label htmlFor="account-username" className="block text-xs font-bold text-slate-700 mb-1">
               {firebaseAuth ? 'SJSU email' : emailVerification ? 'SJSU email or sample username' : 'Username'}
@@ -169,7 +170,7 @@ export const LoginPage: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-[#e5a823]" />
             <span>{isSubmitting ? 'Please wait…' : isRecovering ? 'Request reset link' : isRegistering ? 'Create Account' : 'Sign In to Spartan Vibe'}</span>
           </button>
-        </form>
+        </EnglishForm>
 
         {firebaseAuth && canResend && !isRegistering && !isRecovering && <button type="button" disabled={isSubmitting || !password} onClick={resendVerification} className="w-full text-xs font-bold text-[#0055a2] hover:underline disabled:opacity-50">
           Resend verification email

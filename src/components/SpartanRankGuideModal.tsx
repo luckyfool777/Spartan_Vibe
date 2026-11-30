@@ -62,7 +62,7 @@ export const SpartanRankGuideModal: React.FC = () => {
             <div className="text-xs text-slate-500 font-medium">Total Glories</div>
             <div className="text-xl font-black font-mono text-[#0055a2] flex items-center justify-end gap-1">
               <Shield className="w-5 h-5 fill-[#e5a823] text-[#e5a823]" />
-              <span>{(user?.gloryKarma ?? 0).toLocaleString()}</span>
+              <span>{(user?.gloryKarma ?? 0).toLocaleString('en-US')}</span>
             </div>
           </div>
         </div>

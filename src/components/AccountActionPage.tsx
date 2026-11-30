@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api';
 import { PasswordInput } from './PasswordInput';
+import { EnglishForm } from './EnglishForm';
 
 const primary = 'rounded-xl bg-[#0055a2] px-4 py-2 text-sm font-bold text-white disabled:opacity-45';
 
@@ -78,7 +79,7 @@ export function AccountActionPage({ action, token }: { action: 'verify' | 'reset
   return <AccountPanel title={isVerification ? 'Verify your email' : 'Reset your password'}>
     {done ? <p role="status">{isVerification ? 'Your email is verified and your account is active.' : 'Your password has been updated. Sign in with your new password.'}</p>
       : !token ? <p role="alert">This link is incomplete. Request a new link.</p>
-      : <form className="space-y-4" onSubmit={submit}>
+      : <EnglishForm className="space-y-4" onSubmit={submit}>
         {isVerification ? <>
           <p>Respect other students, keep their personal information private, and avoid spam and harassment.</p>
           <label className="flex items-center gap-2"><input type="checkbox" required checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I accept the community rules.</label>
@@ -90,7 +91,7 @@ export function AccountActionPage({ action, token }: { action: 'verify' | 'reset
         <button type="submit" disabled={pending || (isVerification && !accepted)} className={primary}>
           {pending ? 'Saving…' : isVerification ? 'Verify and activate' : 'Save new password'}
         </button>
-      </form>}
+      </EnglishForm>}
     <a href="/" className="inline-block font-semibold text-[#0055a2] underline">Return to Spartan Vibe</a>
   </AccountPanel>;
 }

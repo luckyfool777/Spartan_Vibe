@@ -86,7 +86,7 @@ export const RightSidebar: React.FC = () => {
             <div className="grid grid-cols-2 gap-2 py-2.5 border-y border-pink-100 text-center">
               <div>
                 <div className="text-sm font-bold text-slate-800 font-mono">
-                  {activePhalanx.memberCount.toLocaleString()}
+                  {activePhalanx.memberCount.toLocaleString('en-US')}
                 </div>
                 <div className="text-[10px] text-pink-600/80 uppercase font-bold">
                   Spartans Enrolled
@@ -95,7 +95,7 @@ export const RightSidebar: React.FC = () => {
               <div>
                 <div className="text-sm font-bold text-emerald-600 font-mono flex items-center justify-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  {activePhalanx.activeNow.toLocaleString()}
+                  {activePhalanx.activeNow.toLocaleString('en-US')}
                 </div>
                 <div className="text-[10px] text-pink-600/80 uppercase font-bold">
                   Active Online

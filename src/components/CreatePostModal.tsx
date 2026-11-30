@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { PostType } from '../types';
 import { ImagePicker, useImageDraft } from './ImagePicker';
+import { EnglishForm } from './EnglishForm';
 import {
   FileText,
   BarChart2,
@@ -168,7 +169,7 @@ export const CreatePostModal: React.FC = () => {
       </header>
 
       {/* Form Content */}
-      <form id="create-post-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+      <EnglishForm id="create-post-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
         <fieldset disabled={isSubmitting} className="space-y-4">
         {error && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
         {/* Sub-vibe Picker */}
@@ -336,7 +337,7 @@ export const CreatePostModal: React.FC = () => {
           className="w-full p-3.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0055a2] resize-none"
         />
         </fieldset>
-      </form>
+      </EnglishForm>
     </div>
   );
 };

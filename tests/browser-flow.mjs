@@ -35,9 +35,14 @@ async function register(page, username, name) {
   await expect(page.getByRole('button', { name: 'Forgot password?' })).toHaveCount(0);
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
   await expect(page.getByLabel('Email', { exact: true })).toHaveCount(0);
-  await page.getByLabel('Username', { exact: true }).fill(username);
+  const usernameField = page.getByLabel('Username', { exact: true });
+  await usernameField.fill('invalid@example.test');
   const password = page.getByLabel('Password', { exact: true });
   await password.fill('BrowserTest2026!');
+  await page.getByRole('button', { name: 'Create Account', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Use 3–24 letters, numbers, or underscores for your username.');
+  await expect(usernameField).toBeFocused();
+  await usernameField.fill(username);
   await expect(password).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Show password', exact: true }).click();
   await expect(password).toHaveAttribute('type', 'text');
@@ -82,14 +87,16 @@ try {
   await ui.listen();
   const baseURL = `http://127.0.0.1:${ui.httpServer.address().port}`;
   browser = await chromium.launch({ headless: true, ...launchOptions() });
-  const contextA = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });
-  const contextB = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } });
+  const contextA = await browser.newContext({ baseURL, locale: 'zh-CN', viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  const contextB = await browser.newContext({ baseURL, locale: 'zh-CN', viewport: { width: 1280, height: 900 } });
   const [a, b] = await Promise.all([contextA.newPage(), contextB.newPage()]);
   for (const page of [a, b]) {
     page.on('pageerror', error => errors.push(error.message));
+    page.on('dialog', async dialog => { errors.push('Unexpected browser dialog: ' + dialog.type()); await dialog.dismiss(); });
     page.setDefaultTimeout(10_000);
   }
   await Promise.all([a.goto('/'), b.goto('/')]);
+  assert.equal(await a.evaluate(() => navigator.language), 'zh-CN');
   const suffix = Date.now().toString(36);
   await expect(a.getByRole('heading', { name: 'Where do you study between classes?', exact: true })).toBeVisible();
   await a.getByRole('button', { name: 'Sign in', exact: true }).first().click();
@@ -106,6 +113,8 @@ try {
   // Publish first fails once at the network boundary. The UI must keep the draft.
   await a.getByRole('button', { name: 'Create Post', exact: true }).click();
   let create = a.getByRole('dialog', { name: 'New SJSU Post' });
+  await create.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(create.getByRole('alert')).toHaveText('Post title is required.');
   await create.getByLabel('Post title', { exact: true }).fill('Discard this draft');
   await create.getByRole('button', { name: 'Cancel', exact: true }).click();
   await a.getByRole('button', { name: 'Create Post', exact: true }).click();
@@ -267,7 +276,10 @@ try {
   await a.getByRole('button', { name: 'Create Post', exact: true }).click();
   await create.getByLabel('Post title', { exact: true }).fill('Campus image attachment');
   await create.getByLabel('Post details', { exact: true }).fill('Original discussion description.');
-  await create.getByLabel('Attach an image (optional)', { exact: true }).setInputFiles(imageFile);
+  const [fileChooser] = await Promise.all([
+    a.waitForEvent('filechooser'), create.getByRole('button', { name: 'Choose image', exact: true }).click(),
+  ]);
+  await fileChooser.setFiles(imageFile);
   await expect(create.getByAltText('Image preview')).toBeVisible();
   await create.getByRole('button', { name: 'Publish', exact: true }).click();
   const pictureDetail = a.getByRole('dialog', { name: 'Post details' });
@@ -357,8 +369,13 @@ try {
   const queueItem = b.getByRole('article').filter({ hasText: 'Student Union works for me after class.' });
   await expect(queueItem).toBeVisible();
   await queueItem.getByLabel('Private review note').fill('Internal browser test note');
-  b.once('dialog', dialog => dialog.accept());
   await queueItem.getByRole('button', { name: 'Hide content', exact: true }).click();
+  const confirmHide = b.getByRole('dialog', { name: 'Hide reported content?' });
+  await expect(confirmHide.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  await b.keyboard.press('Escape');
+  await expect(confirmHide).toHaveCount(0);
+  await queueItem.getByRole('button', { name: 'Hide content', exact: true }).click();
+  await confirmHide.getByRole('button', { name: 'Hide content', exact: true }).click();
   await expect(queueItem).toHaveCount(0);
   await b.getByRole('button', { name: 'Reviewed reports', exact: true }).click();
   await expect(b.getByText('Private note: Internal browser test note', { exact: true })).toBeVisible();

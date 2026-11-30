@@ -4,20 +4,16 @@ import { useApp } from '../context/AppContext';
 import { relativeTime } from '../lib/format';
 import { navigate } from '../lib/navigation';
 import type { ModerationReport } from '../types';
+import { ConfirmDialog } from './ConfirmDialog';
 
 function QueueItem({ report, onReviewed }: { report: ModerationReport; onReviewed: (id: string) => void }) {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [confirmHide, setConfirmHide] = useState(false);
 
   async function review(decision: 'dismiss' | 'hide') {
     if (saving) return;
-    if (decision === 'hide') {
-      const accepted = window.confirm(report.commentId
-        ? 'Hide this comment and any replies from the conversation?'
-        : 'Hide this topic from browsing and direct links?');
-      if (!accepted) return;
-    }
     setSaving(true);
     setError('');
     try {
@@ -48,8 +44,11 @@ function QueueItem({ report, onReviewed }: { report: ModerationReport; onReviewe
       {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button onClick={() => void review('dismiss')} disabled={saving} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">Dismiss report</button>
-        <button onClick={() => void review('hide')} disabled={saving} className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Hide content'}</button>
+        <button onClick={() => setConfirmHide(true)} disabled={saving} className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Hide content'}</button>
       </div>
+      {confirmHide && <ConfirmDialog title="Hide reported content?" action="Hide content"
+        message={report.commentId ? 'This hides the comment and any replies.' : 'This hides the topic from browsing and direct links.'}
+        onCancel={() => setConfirmHide(false)} onConfirm={() => { setConfirmHide(false); void review('hide'); }} />}
     </> : <>
       <p className="text-xs text-slate-500">Reviewed by {report.reviewerName || 'Moderator'}{report.reviewedAt ? ' · ' + relativeTime(report.reviewedAt) : ''}</p>
       {report.note && <p className="whitespace-pre-wrap break-words text-xs text-slate-600">Private note: {report.note}</p>}

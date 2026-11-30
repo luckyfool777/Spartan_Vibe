@@ -140,7 +140,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
                   )}
                   {showResults && !compact && (
                     <span className="text-[11px] text-slate-400 font-sans">
-                      ({(option.votes ?? 0).toLocaleString()} votes)
+                      ({(option.votes ?? 0).toLocaleString('en-US')} votes)
                     </span>
                   )}
                   {isUserPick && (
@@ -159,7 +159,7 @@ export const PollWidget: React.FC<PollWidgetProps> = ({ postId, poll, compact = 
       <div className="mt-3 pt-2.5 flex items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100">
         <div className="flex items-center gap-1.5">
           <Users className="w-3.5 h-3.5 text-[#0055a2]" />
-          <span className="font-bold text-slate-800">{(poll.totalVotes ?? 0).toLocaleString()}</span>
+          <span className="font-bold text-slate-800">{(poll.totalVotes ?? 0).toLocaleString('en-US')}</span>
           <span>{poll.totalVotes === 1 ? 'Spartan voted' : 'Spartans voted'}</span>
         </div>
 

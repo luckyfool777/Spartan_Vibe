@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isMobileOpen, onCloseMobile })
           </div>
           <div className="text-xs font-bold text-slate-800">{user.rank}</div>
           <div className="text-[11px] text-slate-500 flex items-center justify-between mt-1">
-            <span>🛡️ {user.gloryKarma.toLocaleString()} Glories</span>
+            <span>🛡️ {user.gloryKarma.toLocaleString('en-US')} Glories</span>
             <span className="text-pink-600 font-bold text-[10px]">Senior</span>
           </div>
 

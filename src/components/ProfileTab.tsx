@@ -5,6 +5,7 @@ import { PostCard } from './PostCard';
 import { UserAvatar } from './UserAvatar';
 import { ImagePicker, useImageDraft } from './ImagePicker';
 import { PasswordInput } from './PasswordInput';
+import { EnglishForm } from './EnglishForm';
 
 export const ProfileTab: React.FC = () => {
   const { user, posts, logout, updateProfile, closeAccount, setSelectedPost } = useApp();
@@ -103,7 +104,7 @@ export const ProfileTab: React.FC = () => {
       {error && !confirmClosure && <p role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</p>}
 
       {isEditing && (
-        <form onSubmit={saveProfile} className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+        <EnglishForm onSubmit={saveProfile} className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
           <h3 className="text-sm font-bold text-[#0055a2]">Edit Profile</h3>
           <div>
             <label htmlFor="profile-name" className="block text-xs font-bold text-slate-700 mb-1">Display name</label>
@@ -124,7 +125,7 @@ export const ProfileTab: React.FC = () => {
             <button type="submit" disabled={isSaving} className="flex-1 rounded-full py-2 bg-[#0055a2] text-white text-xs font-bold disabled:opacity-50">{isSaving ? 'Saving…' : 'Save Changes'}</button>
             <button type="button" disabled={isSaving} onClick={() => { setIsEditing(false); image.reset(); setError(''); }} className="flex-1 rounded-full py-2 bg-slate-100 text-slate-700 text-xs font-bold disabled:opacity-50">Cancel</button>
           </div>
-        </form>
+        </EnglishForm>
       )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4">

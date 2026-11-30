@@ -6,6 +6,8 @@ import { UserAvatar } from './UserAvatar';
 import { relativeTime } from '../lib/format';
 import { navigate } from '../lib/navigation';
 import { ReportForm } from './ReportForm';
+import { ConfirmDialog } from './ConfirmDialog';
+import { EnglishForm } from './EnglishForm';
 import {
   ChevronLeft,
   X,
@@ -30,6 +32,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
   const [error, setError] = useState('');
   const [editText, setEditText] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const isAuthor = user.username === comment.author.username;
 
   const handleEdit = async (event: React.FormEvent) => {
@@ -46,8 +49,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
   };
 
   const handleDelete = async () => {
-    const prompt = depth === 0 ? 'Delete this comment and its replies?' : 'Delete this reply?';
-    if (isSending || !window.confirm(prompt)) return;
+    if (isSending) return;
     setIsSending(true);
     setError('');
     try {
@@ -131,22 +133,25 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
             </button>}
             {isAuthor && <>
               <button type="button" disabled={isSending} onClick={() => { setEditText(comment.content); setIsReplying(false); setError(''); }} className="font-semibold text-[#0055a2]">Edit</button>
-              <button type="button" disabled={isSending} onClick={handleDelete} className="font-semibold text-rose-700">Delete</button>
+              <button type="button" disabled={isSending} onClick={() => setConfirmDelete(true)} className="font-semibold text-rose-700">Delete</button>
             </>}
             <button type="button" onClick={() => setReportOpen(open => !open)} className="text-xs text-slate-600" aria-label={'Report comment by ' + commentAuthor}>Report</button>
           </div>}
           {isAuthenticated && reportOpen && <ReportForm postId={postId} commentId={comment.id} onClose={() => setReportOpen(false)} />}
+          {confirmDelete && <ConfirmDialog title={depth === 0 ? 'Delete this comment?' : 'Delete this reply?'} action={depth === 0 ? 'Delete comment' : 'Delete reply'}
+            message={depth === 0 ? 'This permanently deletes the comment and any replies.' : 'This permanently deletes the reply.'}
+            onCancel={() => setConfirmDelete(false)} onConfirm={() => { setConfirmDelete(false); void handleDelete(); }} />}
 
           {editText !== null && (
-            <form onSubmit={handleEdit} className="mt-2 space-y-2">
+            <EnglishForm onSubmit={handleEdit} className="mt-2 space-y-2">
               <textarea required maxLength={2000} aria-label="Edit comment" disabled={isSending} value={editText} onChange={event => setEditText(event.target.value)} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
               <button type="submit" disabled={isSending || !editText.trim()} className="mr-3 rounded-lg bg-[#0055a2] px-3 py-1.5 text-xs text-white disabled:opacity-50">{isSending ? 'Saving…' : 'Save edit'}</button>
               <button type="button" disabled={isSending} onClick={() => { setEditText(null); setError(''); }} className="text-xs">Cancel</button>
-            </form>
+            </EnglishForm>
           )}
           {/* Inline Reply Form */}
           {isReplying && (
-            <form onSubmit={handleSendReply} className="mt-2 flex items-center gap-1.5">
+            <EnglishForm onSubmit={handleSendReply} className="mt-2 flex flex-wrap items-center gap-1.5">
               <input
                 type="text"
                 required
@@ -157,7 +162,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 placeholder="Write a reply..."
-                className="flex-1 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#0055a2]"
+                className="min-w-0 flex-1 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#0055a2]"
               />
               <button
                 type="submit"
@@ -166,7 +171,7 @@ const CommentItem: React.FC<CommentItemProps> = ({ comment, postId, depth = 0 })
               >
                 {isSending ? 'Saving…' : 'Send'}
               </button>
-            </form>
+            </EnglishForm>
           )}
           {error && <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}
 
@@ -284,7 +289,7 @@ export const PostDetailModal: React.FC = () => {
       {/* Sticky Bottom Comment Bar (Phone Friendly) */}
       <div className="fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-md border-t border-slate-200 p-2.5 shadow-lg">
         {error && <p role="alert" className="max-w-2xl mx-auto mb-2 text-xs text-rose-700">{error}</p>}
-        {isAuthenticated ? <form onSubmit={handleSendComment} className="max-w-2xl mx-auto flex items-center gap-2">
+        {isAuthenticated ? <EnglishForm onSubmit={handleSendComment} className="max-w-2xl mx-auto flex flex-wrap items-center gap-2">
           <input
             type="text"
             required
@@ -294,7 +299,7 @@ export const PostDetailModal: React.FC = () => {
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}
             placeholder={`Comment as ${user.displayName}…`}
-            className="flex-1 px-4 py-2 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#0055a2]"
+            className="min-w-0 flex-1 px-4 py-2 rounded-full bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#0055a2]"
           />
           <button
             type="submit"
@@ -304,7 +309,7 @@ export const PostDetailModal: React.FC = () => {
           >
             <Send className="w-4 h-4" />
           </button>
-        </form> : isShowcase ? <p className="py-2 text-center text-xs text-slate-600">Sample content · Read-only showcase</p> : <div className="text-center">
+        </EnglishForm> : isShowcase ? <p className="py-2 text-center text-xs text-slate-600">Sample content · Read-only showcase</p> : <div className="text-center">
           <button onClick={() => navigate({ view: 'login', post: selectedPost.id })} className="rounded-full bg-[#0055a2] px-4 py-2 text-xs font-bold text-white">Sign in to participate</button>
         </div>}
       </div>

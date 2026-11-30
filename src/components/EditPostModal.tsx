@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Post } from '../types';
 import { useApp } from '../context/AppContext';
 import { ImagePicker, useImageDraft } from './ImagePicker';
+import { EnglishForm } from './EnglishForm';
 
 export function EditPostModal({ post }: { post: Post }) {
   const { phalanxes, closeEditPost, editPost } = useApp();
@@ -54,7 +55,7 @@ export function EditPostModal({ post }: { post: Post }) {
         <button type="submit" form="edit-post-form" disabled={pending} className="rounded-full bg-[#0055a2] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50">{pending ? 'Saving…' : 'Save changes'}</button>
       </div>
     </header>
-    <form id="edit-post-form" onSubmit={save} className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto p-4">
+    <EnglishForm id="edit-post-form" onSubmit={save} className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto p-4">
       <fieldset disabled={pending} className="space-y-4">
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
         <label className="block text-xs font-semibold">Post title
@@ -72,6 +73,6 @@ export function EditPostModal({ post }: { post: Post }) {
         </label>
         <ImagePicker label="Attach an image (optional)" draft={image} />
       </fieldset>
-    </form>
+    </EnglishForm>
   </div>;
 }

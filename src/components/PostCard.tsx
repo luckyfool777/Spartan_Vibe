@@ -19,6 +19,7 @@ import { relativeTime } from '../lib/format';
 import { navigate } from '../lib/navigation';
 import { RatingSummary, RatingWidget } from './RatingWidget';
 import { ReportForm } from './ReportForm';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface PostCardProps {
   post: Post;
@@ -38,6 +39,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
     openEditPost,
   } = useApp();
   const [reportOpen, setReportOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const authorName = post.author.displayName || post.author.username || 'Spartan';
@@ -290,7 +292,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           {isAuthor && <button onClick={() => openEditPost(post)} aria-label="Edit post" className="rounded-full p-2 text-slate-500 hover:bg-blue-50 hover:text-[#0055a2]"><Pencil className="h-3.5 w-3.5" /></button>}
           {isAuthor && (
             <button
-              onClick={() => { if (window.confirm('Delete this post and its comments? This cannot be undone.')) void deletePost(post.id); }}
+              onClick={() => setConfirmDelete(true)}
               className="p-2 rounded-full hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
               title="Delete"
             >
@@ -299,6 +301,9 @@ export const PostCard: React.FC<PostCardProps> = ({ post, isDetailed = false }) 
           )}
         </div>
         {isAuthenticated && reportOpen && <ReportForm postId={post.id} onClose={() => setReportOpen(false)} />}
+        {confirmDelete && <ConfirmDialog title="Delete this post?" action="Delete post"
+          message="This permanently deletes the post and its comments."
+          onCancel={() => setConfirmDelete(false)} onConfirm={() => { setConfirmDelete(false); void deletePost(post.id); }} />}
       </div>
     </article>
   );

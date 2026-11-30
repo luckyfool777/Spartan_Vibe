@@ -18,7 +18,10 @@ test('Firebase Authentication verifies and resets credentials independently of S
   const dataDir = await mkdtemp(join(tmpdir(), 'spartan-firebase-test-'));
   const firebaseAuth = createFirebaseAuth({
     projectId, apiKey,
-    fetcher: (url, init) => fetch(new URL('/identitytoolkit.googleapis.com' + url.pathname + url.search, emulator), init),
+    fetcher: (url, init) => {
+      if (url.pathname.endsWith(':sendOobCode')) assert.equal(new Headers(init.headers).get('X-Firebase-Locale'), 'en');
+      return fetch(new URL('/identitytoolkit.googleapis.com' + url.pathname + url.search, emulator), init);
+    },
   });
   const email = `auth-${randomUUID()}@sjsu.edu`;
   const initialPassword = 'CampusTest2026!';

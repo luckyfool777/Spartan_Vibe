@@ -42,7 +42,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({ onSelectCommunit
                     {ph.tagline}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5">
-                    {ph.memberCount.toLocaleString()} interested Spartans
+                    {ph.memberCount.toLocaleString('en-US')} interested Spartans
                   </div>
                 </div>
               </div>

@@ -49,9 +49,11 @@ export function useImageDraft(initialUrl: string | null = null) {
 
 export function ImagePicker({ label, draft }: { label: string; draft: ReturnType<typeof useImageDraft> }) {
   const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
   return <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
     <label htmlFor={inputId} className="block text-xs font-semibold">{label}</label>
     <input
+      ref={input}
       id={inputId}
       type="file"
       accept={ACCEPTED.join(',')}
@@ -60,8 +62,10 @@ export function ImagePicker({ label, draft }: { label: string; draft: ReturnType
         if (file) draft.choose(file);
         event.currentTarget.value = '';
       }}
-      className="block w-full max-w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-bold file:text-[#0055a2]"
+      tabIndex={-1}
+      className="sr-only"
     />
+    <button type="button" onClick={() => input.current?.click()} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-[#0055a2]">Choose image</button>
     <p className="text-xs text-slate-500">PNG, JPEG, or WebP up to 5 MiB.</p>
     {draft.error && <p role="alert" className="text-xs text-rose-700">{draft.error}</p>}
     {draft.preview && <img className="max-h-36 max-w-full rounded-lg object-contain" src={draft.preview} alt="Image preview" />}
